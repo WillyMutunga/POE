@@ -2,8 +2,8 @@
 // CORS headers for React frontend
 header("Access-Control-Allow-Origin: *");
 header("Access-Control-Allow-Methods: GET, POST, PUT, PATCH, DELETE, OPTIONS");
-header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With");
-header("Content-Type: application/json; charset=UTF-8");
+header("Access-Control-Allow-Headers: Content-Type, Authorization, X-Requested-With, Range");
+header("Access-Control-Expose-Headers: Content-Length, Content-Range, Content-Disposition, Accept-Ranges");
 
 if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
     http_response_code(200);
@@ -39,6 +39,21 @@ if (file_exists($envFile)) {
     }
 }
 
+// Media file direct streaming handler
+if (!empty($_GET['media_path'])) {
+    \App\Controllers\MediaController::serve($_GET['media_path']);
+    exit;
+}
+
+$rawReqPath = parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) ?: '';
+if (preg_match('#/(?:api/)?media/(.+)$#', $rawReqPath, $mediaMatches)) {
+    \App\Controllers\MediaController::serve($mediaMatches[1]);
+    exit;
+}
+
+// Set default Content-Type for all API JSON endpoints
+header("Content-Type: application/json; charset=UTF-8");
+
 // Parse request path
 $uri = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $method = $_SERVER['REQUEST_METHOD'];
@@ -49,6 +64,10 @@ $uri = rtrim($uri, '/') ?: '/';
 
 // Router mapping
 switch (true) {
+    // Direct media route fallback
+    case (str_starts_with($uri, '/media/') || str_starts_with($uri, '/uploads/')) && $method === 'GET':
+        \App\Controllers\MediaController::serve(ltrim($uri, '/'));
+        break;
     // Health check
     case $uri === '/' || $uri === '/health':
         echo json_encode([

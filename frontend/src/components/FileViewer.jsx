@@ -1,14 +1,15 @@
-import React, { useState } from 'react';
-import { X, ExternalLink, Download, FileText, ZoomIn, ZoomOut } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { X, ExternalLink, Download, FileText, ZoomIn, ZoomOut, AlertCircle } from 'lucide-react';
 
 const getAbsoluteUrl = (fileUrl) => {
   if (!fileUrl) return '';
   if (fileUrl.startsWith('http://') || fileUrl.startsWith('https://')) {
     return fileUrl;
   }
-  const apiBase = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+  const apiBase = import.meta.env.VITE_API_URL || 'https://poe.headwaycollege.ac.ke/api';
   const host = apiBase.replace(/\/api\/?$/, '');
-  return `${host}${fileUrl}`;
+  const cleanPath = fileUrl.startsWith('/') ? fileUrl : `/${fileUrl}`;
+  return `${host}${cleanPath}`;
 };
 
 const FileViewer = ({ url, onClose, title }) => {
@@ -18,6 +19,13 @@ const FileViewer = ({ url, onClose, title }) => {
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
+  const [mediaError, setMediaError] = useState(false);
+
+  useEffect(() => {
+    setMediaError(false);
+    setZoom(1);
+    setPosition({ x: 0, y: 0 });
+  }, [url]);
 
   const handleZoomIn = () => setZoom(prev => Math.min(prev + 0.25, 3));
   const handleZoomOut = () => {
@@ -53,9 +61,12 @@ const FileViewer = ({ url, onClose, title }) => {
     setIsDragging(false);
   };
 
-  const isImage = url.match(/\.(jpeg|jpg|gif|png|webp|jfif|pjpeg|pjp)$/i);
-  const isPdf = url.match(/\.pdf$/i);
-  const isVideo = url.match(/\.(mp4|webm|ogg|mov)$/i);
+  const cleanUrl = (url || '').split('?')[0].split('#')[0];
+  const isImage = cleanUrl.match(/\.(jpeg|jpg|gif|png|webp|jfif|pjpeg|pjp|svg)$/i);
+  const isPdf = cleanUrl.match(/\.pdf$/i);
+  const isVideo = cleanUrl.match(/\.(mp4|webm|ogg|mov)$/i);
+  const isAudio = cleanUrl.match(/\.(mp3|wav|m4a|aac)$/i);
+  const isOffice = cleanUrl.match(/\.(docx?|xlsx?|pptx?)$/i);
 
   const absoluteUrl = getAbsoluteUrl(url);
 
@@ -82,6 +93,14 @@ const FileViewer = ({ url, onClose, title }) => {
           <div className="flex items-center gap-3">
             <a 
               href={absoluteUrl} 
+              download
+              className="p-3 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
+              title="Download file"
+            >
+              <Download size={20} />
+            </a>
+            <a 
+              href={absoluteUrl} 
               target="_blank" 
               rel="noopener noreferrer"
               className="p-3 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
@@ -103,7 +122,34 @@ const FileViewer = ({ url, onClose, title }) => {
           {/* Subtle grid pattern background */}
           <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ backgroundImage: 'radial-gradient(#ffffff 1px, transparent 1px)', backgroundSize: '20px 20px' }}></div>
           
-          {isImage ? (
+          {mediaError ? (
+            <div className="text-center p-12 md:p-20 bg-white rounded-[40px] border border-slate-100 shadow-2xl max-w-md mx-4 z-10">
+              <div className="w-24 h-24 bg-red-50 text-red-500 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-inner">
+                <AlertCircle size={48} />
+              </div>
+              <h4 className="text-2xl font-black text-slate-800 mb-3 tracking-tight">Preview Unavailable</h4>
+              <p className="text-slate-500 font-medium mb-8">Could not load this file inline. Try opening it in a new tab or downloading it directly.</p>
+              <div className="flex flex-col gap-3">
+                <a 
+                  href={absoluteUrl} 
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full inline-flex items-center justify-center px-8 py-4 bg-[#0000FE] text-white font-black rounded-2xl shadow-xl shadow-blue-200 hover:bg-blue-700 transition-all gap-2"
+                >
+                  <ExternalLink size={18} />
+                  Open in New Tab
+                </a>
+                <a 
+                  href={absoluteUrl} 
+                  download
+                  className="w-full inline-flex items-center justify-center px-8 py-4 bg-slate-100 text-slate-700 font-black rounded-2xl hover:bg-slate-200 transition-all gap-2"
+                >
+                  <Download size={18} />
+                  Download File
+                </a>
+              </div>
+            </div>
+          ) : isImage ? (
             <div className="w-full h-full flex items-center justify-center relative">
               <div 
                 className="w-full h-full p-4 md:p-8 flex items-center justify-center overflow-hidden"
@@ -116,6 +162,7 @@ const FileViewer = ({ url, onClose, title }) => {
                 <img 
                   src={absoluteUrl} 
                   alt="Evidence" 
+                  onError={() => setMediaError(true)}
                   className="max-w-full max-h-full object-contain rounded-xl shadow-2xl select-none pointer-events-none" 
                   style={{
                     transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`,
@@ -154,35 +201,43 @@ const FileViewer = ({ url, onClose, title }) => {
               </div>
             </div>
           ) : isPdf ? (
-            <div className="text-center p-12 md:p-20 bg-white rounded-[40px] border border-slate-100 shadow-2xl max-w-md mx-4 animate-in zoom-in-95 duration-200">
-              <div className="w-24 h-24 bg-blue-50 text-[#0000FE] rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-inner animate-pulse">
-                <FileText size={48} />
-              </div>
-              <h4 className="text-2xl font-black text-slate-800 mb-3 tracking-tight">PDF Document</h4>
-              <p className="text-slate-500 font-medium mb-10">To view this PDF document, please open it in a new browser tab.</p>
-              <a 
-                href={absoluteUrl} 
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full inline-flex items-center justify-center px-10 py-5 bg-[#0000FE] text-white font-black rounded-2xl shadow-xl shadow-blue-200 hover:bg-blue-700 transition-all active:scale-95 gap-2"
-              >
-                <ExternalLink size={20} />
-                Open PDF
-              </a>
+            <div className="w-full h-full p-2 md:p-6 flex flex-col items-center justify-center relative z-10">
+              <iframe
+                src={`${absoluteUrl}#toolbar=1&navpanes=0`}
+                title={title || "PDF Document"}
+                className="w-full h-full rounded-2xl border-0 shadow-2xl bg-white"
+              />
             </div>
           ) : isVideo ? (
-            <div className="w-full h-full p-4 md:p-8 flex items-center justify-center bg-black">
+            <div className="w-full h-full p-4 md:p-8 flex items-center justify-center bg-black relative z-10">
               <video 
                 src={absoluteUrl} 
                 controls 
                 autoPlay 
+                onError={() => setMediaError(true)}
                 className="max-w-full max-h-full rounded-xl shadow-2xl"
               >
                 Your browser does not support the video tag.
               </video>
             </div>
+          ) : isAudio ? (
+            <div className="text-center p-12 md:p-20 bg-white rounded-[40px] border border-slate-100 shadow-2xl max-w-md mx-4 relative z-10">
+              <div className="w-24 h-24 bg-blue-50 text-[#0000FE] rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-inner">
+                <FileText size={48} />
+              </div>
+              <h4 className="text-2xl font-black text-slate-800 mb-6 tracking-tight">Audio Evidence</h4>
+              <audio src={absoluteUrl} controls onError={() => setMediaError(true)} className="w-full" />
+            </div>
+          ) : isOffice ? (
+            <div className="w-full h-full p-2 md:p-6 flex flex-col items-center justify-center relative z-10">
+              <iframe
+                src={`https://docs.google.com/viewer?url=${encodeURIComponent(absoluteUrl)}&embedded=true`}
+                title={title || "Office Document"}
+                className="w-full h-full rounded-2xl border-0 shadow-2xl bg-white"
+              />
+            </div>
           ) : (
-            <div className="text-center p-12 md:p-20 bg-white rounded-[40px] border border-slate-100 shadow-2xl max-w-md mx-4">
+            <div className="text-center p-12 md:p-20 bg-white rounded-[40px] border border-slate-100 shadow-2xl max-w-md mx-4 relative z-10">
               <div className="w-24 h-24 bg-red-50 text-red-500 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-inner">
                 <Download size={48} />
               </div>

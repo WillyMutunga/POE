@@ -5,20 +5,28 @@ DirectoryIndex index.html
   RewriteEngine On
   RewriteBase /
 
-  # 1. Route /api and /api/... to the PHP backend
+  # 1. Allow direct access to physical files if they exist on disk
+  RewriteCond %{REQUEST_FILENAME} -f
+  RewriteRule ^ - [L]
+
+  # 2. Route /api and /api/... to the PHP backend
   RewriteRule ^api/(.*)$ backend_php/public/index.php [QSA,L]
   RewriteRule ^api$ backend_php/public/index.php [QSA,L]
 
-  # 2. Allow direct access to backend_php files if requested
+  # 3. Route /media and /media/... to the PHP backend media streaming controller
+  RewriteRule ^media/(.*)$ backend_php/public/index.php?media_path=$1 [QSA,L]
+  RewriteRule ^media$ backend_php/public/index.php [QSA,L]
+
+  # 4. Allow direct access to backend_php files if requested
   RewriteCond %{REQUEST_URI} ^/backend_php/ [NC]
   RewriteCond %{REQUEST_FILENAME} -f [OR]
   RewriteCond %{REQUEST_FILENAME} -d
   RewriteRule ^ - [L]
 
-  # 3. Specifically serve index.html for root path
+  # 5. Specifically serve index.html for root path
   RewriteRule ^$ /index.html [L]
 
-  # 4. React Single Page App fallback for all other routes
+  # 6. React Single Page App fallback for all other client routes
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
   RewriteRule . /index.html [L]

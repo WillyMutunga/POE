@@ -144,10 +144,14 @@ class App {
         if (!$path) {
             return null;
         }
-        if (str_starts_with($path, 'http') || str_starts_with($path, '/')) {
+        if (str_starts_with($path, 'http://') || str_starts_with($path, 'https://')) {
             return $path;
         }
-        return '/media/' . ltrim($path, '/');
+        $clean = ltrim($path, '/');
+        if (str_starts_with($clean, 'media/')) {
+            $clean = substr($clean, 6);
+        }
+        return '/media/' . $clean;
     }
 
     public static function sendFile(string $bytes, string $filename, string $mime, bool $inline = false): void {
