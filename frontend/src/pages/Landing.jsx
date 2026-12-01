@@ -164,7 +164,7 @@ const Landing = () => {
 
           <div className="hidden lg:flex items-center gap-3">
             <button
-              onClick={() => navigate(isAuthenticated ? '/dashboard' : '/login')}
+              onClick={() => navigate('/login')}
               className="px-6 py-2.5 text-white text-sm font-semibold rounded-lg shadow-sm hover:-translate-y-0.5 transition-all duration-200 cursor-pointer border-none"
               style={{ backgroundColor: BRAND_BLUE }}
             >

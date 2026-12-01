@@ -23,8 +23,14 @@ export const AuthProvider = ({ children }) => {
     if (token) {
       try {
         const decoded = jwtDecode(token);
-        setUser(decoded);
-        fetchProfile();
+        const isExpired = decoded.exp && decoded.exp * 1000 < Date.now();
+        if (isExpired) {
+          localStorage.removeItem('access_token');
+          localStorage.removeItem('refresh_token');
+        } else {
+          setUser(decoded);
+          fetchProfile();
+        }
       } catch (error) {
         localStorage.removeItem('access_token');
         localStorage.removeItem('refresh_token');
