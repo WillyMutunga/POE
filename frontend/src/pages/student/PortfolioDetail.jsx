@@ -365,7 +365,7 @@ const PortfolioDetail = () => {
                         </div>
                       )}
                       <button 
-                        onClick={() => setPreviewFile({ url: item.file, title: item.description })}
+                        onClick={() => setPreviewFile({ url: item.file, title: item.description, items: currentEvidence, index })}
                         className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-[#0000FE] font-black text-xs uppercase tracking-widest rounded-xl hover:bg-[#0000FE] hover:text-white transition-all shadow-sm"
                       >
                         <Eye size={16} />
@@ -430,7 +430,7 @@ const PortfolioDetail = () => {
                       </button>
                       {isExpanded && (
                         <div className="p-6 border-t border-slate-50 space-y-4 bg-white divide-y divide-slate-50 animate-in fade-in duration-200">
-                           {trialFiles.map((item) => (
+                           {trialFiles.map((item, trialIdx) => (
                             <div key={item.id} className="flex flex-col py-4 first:pt-0 last:pb-0 gap-2">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-4">
@@ -443,7 +443,7 @@ const PortfolioDetail = () => {
                                   </div>
                                 </div>
                                 <button 
-                                  onClick={() => setPreviewFile({ url: item.file, title: item.description })}
+                                  onClick={() => setPreviewFile({ url: item.file, title: item.description, items: trialFiles, index: trialIdx })}
                                   className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-[#0000FE] font-black text-[10px] uppercase tracking-widest rounded-lg hover:bg-[#0000FE] hover:text-white transition-all shadow-sm"
                                 >
                                   <Eye size={12} />
@@ -904,6 +904,8 @@ const PortfolioDetail = () => {
         <FileViewer 
           url={previewFile.url} 
           title={previewFile.title} 
+          items={previewFile.items || []}
+          initialIndex={previewFile.index || 0}
           onClose={() => setPreviewFile(null)} 
         />
       )}

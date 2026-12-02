@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ExternalLink, Download, FileText, ZoomIn, ZoomOut, AlertCircle } from 'lucide-react';
+import { X, ExternalLink, Download, FileText, ZoomIn, ZoomOut, AlertCircle, ChevronLeft, ChevronRight } from 'lucide-react';
 
 const getAbsoluteUrl = (fileUrl) => {
   if (!fileUrl) return '';
@@ -13,20 +13,47 @@ const getAbsoluteUrl = (fileUrl) => {
   return `${host}${cleanPath}`;
 };
 
-const FileViewer = ({ url, onClose, title }) => {
-  if (!url) return null;
-
+const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
+  const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
   const [isDragging, setIsDragging] = useState(false);
   const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
   const [mediaError, setMediaError] = useState(false);
 
+  const hasList = Array.isArray(items) && items.length > 0;
+  const safeIndex = hasList ? Math.max(0, Math.min(activeIndex, items.length - 1)) : 0;
+  const activeItem = hasList ? items[safeIndex] : null;
+  const activeUrl = activeItem ? (activeItem.file || activeItem.url || url) : url;
+  const activeTitle = activeItem ? (activeItem.description || activeItem.title || title) : title;
+
+  useEffect(() => {
+    setActiveIndex(initialIndex || 0);
+  }, [initialIndex, url]);
+
   useEffect(() => {
     setMediaError(false);
     setZoom(1);
     setPosition({ x: 0, y: 0 });
-  }, [url]);
+  }, [activeUrl]);
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        onClose?.();
+      } else if (e.key === 'ArrowLeft' && hasList && safeIndex > 0) {
+        e.preventDefault();
+        setActiveIndex(safeIndex - 1);
+      } else if (e.key === 'ArrowRight' && hasList && safeIndex < items.length - 1) {
+        e.preventDefault();
+        setActiveIndex(safeIndex + 1);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [hasList, safeIndex, items.length, onClose]);
+
+  if (!activeUrl) return null;
 
   const handleZoomIn = () => setZoom(prev => Math.min(prev + 0.25, 3));
   const handleZoomOut = () => {
@@ -62,14 +89,14 @@ const FileViewer = ({ url, onClose, title }) => {
     setIsDragging(false);
   };
 
-  const cleanUrl = (url || '').split('?')[0].split('#')[0];
+  const cleanUrl = (activeUrl || '').split('?')[0].split('#')[0];
   const isImage = cleanUrl.match(/\.(jpeg|jpg|gif|png|webp|jfif|pjpeg|pjp|svg)$/i);
   const isPdf = cleanUrl.match(/\.pdf$/i);
   const isVideo = cleanUrl.match(/\.(mp4|webm|ogg|mov)$/i);
   const isAudio = cleanUrl.match(/\.(mp3|wav|m4a|aac)$/i);
   const isOffice = cleanUrl.match(/\.(docx?|xlsx?|pptx?)$/i);
 
-  const absoluteUrl = getAbsoluteUrl(url);
+  const absoluteUrl = getAbsoluteUrl(activeUrl);
 
   return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 md:p-5 animate-in fade-in duration-300">
@@ -83,10 +110,12 @@ const FileViewer = ({ url, onClose, title }) => {
               <FileText size={20} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-black text-slate-800 tracking-tight line-clamp-1 text-sm md:text-base">{title || 'Evidence Preview'}</h3>
+              <h3 className="font-black text-slate-800 tracking-tight line-clamp-1 text-sm md:text-base">{activeTitle || 'Evidence Preview'}</h3>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-green-500 rounded-full"></span>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Live Document Preview</p>
+                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                  Live Document Preview {hasList && items.length > 1 ? `• ${safeIndex + 1} of ${items.length}` : ''}
+                </p>
               </div>
             </div>
           </div>
@@ -122,6 +151,29 @@ const FileViewer = ({ url, onClose, title }) => {
         <div className="flex-1 min-h-0 bg-slate-900 overflow-hidden flex items-center justify-center relative">
           {/* Subtle grid pattern background */}
           <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ backgroundImage: 'radial-gradient(#ffffff 1px, transparent 1px)', backgroundSize: '20px 20px' }}></div>
+
+          {hasList && items.length > 1 && (
+            <>
+              <button
+                type="button"
+                disabled={safeIndex === 0}
+                onClick={() => setActiveIndex(safeIndex - 1)}
+                className="absolute left-3 md:left-5 top-1/2 -translate-y-1/2 z-30 p-3 rounded-2xl bg-slate-950/75 hover:bg-[#0000FE] text-white border border-white/15 shadow-xl backdrop-blur-md transition-all disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                title="Previous Evidence (Left Arrow)"
+              >
+                <ChevronLeft size={22} />
+              </button>
+              <button
+                type="button"
+                disabled={safeIndex === items.length - 1}
+                onClick={() => setActiveIndex(safeIndex + 1)}
+                className="absolute right-3 md:right-5 top-1/2 -translate-y-1/2 z-30 p-3 rounded-2xl bg-slate-950/75 hover:bg-[#0000FE] text-white border border-white/15 shadow-xl backdrop-blur-md transition-all disabled:opacity-25 disabled:pointer-events-none cursor-pointer"
+                title="Next Evidence (Right Arrow)"
+              >
+                <ChevronRight size={22} />
+              </button>
+            </>
+          )}
           
           {mediaError ? (
             <div className="text-center p-12 md:p-20 bg-white rounded-[40px] border border-slate-100 shadow-2xl max-w-md mx-4 z-10">

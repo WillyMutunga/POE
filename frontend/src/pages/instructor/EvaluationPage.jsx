@@ -218,7 +218,7 @@ const EvaluationPage = () => {
                 <p className="text-slate-400 font-bold">No evidence submitted for this trial yet.</p>
               </div>
             ) : (
-              currentEvidence.map((item) => (
+              currentEvidence.map((item, index) => (
                 <div key={item.id} className="p-6 bg-white rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between group hover:border-primary-100 transition-all">
                   <div className="flex items-center gap-4 flex-1">
                     <div className="w-12 h-12 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 group-hover:text-primary-600 transition-colors">
@@ -241,7 +241,7 @@ const EvaluationPage = () => {
                     </div>
                   </div>
                   <button 
-                    onClick={() => setPreviewFile({ url: item.file, title: item.description })}
+                    onClick={() => setPreviewFile({ url: item.file, title: item.description, items: currentEvidence, index })}
                     className="flex items-center gap-2 px-4 py-2 bg-blue-50 text-[#0000FE] font-black text-xs uppercase tracking-widest rounded-xl hover:bg-[#0000FE] hover:text-white transition-all shadow-sm"
                   >
                     <Eye size={18} />
@@ -280,7 +280,7 @@ const EvaluationPage = () => {
                       </button>
                       {isExpanded && (
                         <div className="p-6 border-t border-slate-50 space-y-4 bg-white divide-y divide-slate-50 animate-in fade-in duration-200">
-                          {trialFiles.map((item) => (
+                          {trialFiles.map((item, trialIdx) => (
                             <div key={item.id} className="flex flex-col py-4 first:pt-0 last:pb-0 gap-2">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-4">
@@ -293,7 +293,7 @@ const EvaluationPage = () => {
                                   </div>
                                 </div>
                                 <button 
-                                  onClick={() => setPreviewFile({ url: item.file, title: item.description })}
+                                  onClick={() => setPreviewFile({ url: item.file, title: item.description, items: trialFiles, index: trialIdx })}
                                   className="flex items-center gap-2 px-3 py-1.5 bg-blue-50 text-[#0000FE] font-black text-[10px] uppercase tracking-widest rounded-lg hover:bg-[#0000FE] hover:text-white transition-all shadow-sm"
                                 >
                                   <Eye size={12} />
@@ -452,6 +452,8 @@ const EvaluationPage = () => {
         <FileViewer 
           url={previewFile.url} 
           title={previewFile.title} 
+          items={previewFile.items || []}
+          initialIndex={previewFile.index || 0}
           onClose={() => setPreviewFile(null)} 
         />
       )}
