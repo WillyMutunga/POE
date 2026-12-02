@@ -444,11 +444,7 @@ class ExamController {
         $rawText = null;
         $apiError = null;
         if ($geminiKey !== '') {
-            if (str_starts_with($geminiKey, 'AQ.')) {
-                $url = "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=" . urlencode($geminiKey);
-            } else {
-                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" . urlencode($geminiKey);
-            }
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=" . urlencode($geminiKey);
             $payload = json_encode([
                 'contents' => [[
                     'role' => 'user',
