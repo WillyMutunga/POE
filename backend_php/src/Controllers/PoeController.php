@@ -261,6 +261,12 @@ class PoeController {
             return;
         }
 
+        if (empty($_POST) && empty($_FILES) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
+            http_response_code(413);
+            echo json_encode(['detail' => 'Uploaded file is too large for the server POST limit.']);
+            return;
+        }
+
         $portfolioId = $_POST['portfolio'] ?? null;
         $description = $_POST['description'] ?? '';
         $order = isset($_POST['order']) ? (int)$_POST['order'] : 0;

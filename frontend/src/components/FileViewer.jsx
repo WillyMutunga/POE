@@ -92,7 +92,7 @@ const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
   const cleanUrl = (activeUrl || '').split('?')[0].split('#')[0];
   const isImage = cleanUrl.match(/\.(jpeg|jpg|gif|png|webp|jfif|pjpeg|pjp|svg)$/i);
   const isPdf = cleanUrl.match(/\.pdf$/i);
-  const isVideo = cleanUrl.match(/\.(mp4|webm|ogg|mov)$/i);
+  const isVideo = cleanUrl.match(/\.(mp4|webm|ogg|mov|m4v|mkv|3gp)$/i);
   const isAudio = cleanUrl.match(/\.(mp3|wav|m4a|aac)$/i);
   const isOffice = cleanUrl.match(/\.(docx?|xlsx?|pptx?)$/i);
 
@@ -264,9 +264,12 @@ const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
           ) : isVideo ? (
             <div className="w-full h-full min-h-0 p-3 md:p-5 flex items-center justify-center bg-black relative z-10">
               <video 
+                key={absoluteUrl}
                 src={absoluteUrl} 
                 controls 
                 autoPlay 
+                playsInline
+                preload="metadata"
                 onError={() => setMediaError(true)}
                 className="max-w-full max-h-full w-auto h-auto rounded-xl shadow-2xl"
               >
