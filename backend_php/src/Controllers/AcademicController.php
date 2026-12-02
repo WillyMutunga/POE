@@ -436,7 +436,10 @@ class AcademicController {
         }
 
         $db = Database::getConnection();
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $role = $user['role'] ?? 'STUDENT';
         $studentParam = $_GET['student'] ?? null;
+        $statusParam = $_GET['status'] ?? null;
 
         $sql = 'SELECT r.*, u.code as unit_code, u.name as unit_name, s.name as semester_name,
                        st.first_name, st.last_name, st.username, st.registration_number,
@@ -449,12 +452,32 @@ class AcademicController {
                 WHERE 1=1';
         $params = [];
 
-        if ($user['role'] === 'STUDENT') {
+        if ($role === 'STUDENT') {
             $sql .= ' AND r.student_id = ?';
-            $params[] = (int)$user['user_id'];
-        } elseif ($studentParam) {
+            $params[] = $uid;
+        } elseif ($role === 'INSTRUCTOR') {
+            $sql .= ' AND (
+                u.id IN (SELECT unit_id FROM academic_unit_instructors WHERE user_id = ?)
+                OR u.course_id IN (SELECT id FROM academic_course WHERE instructor_id = ?)
+                OR (u.course_id = (SELECT course_id FROM users_user WHERE id = ? AND course_id IS NOT NULL))
+            )';
+            $params[] = $uid;
+            $params[] = $uid;
+            $params[] = $uid;
+
+            if (!$studentParam && !$statusParam) {
+                $sql .= ' AND r.status = "PENDING"';
+            }
+        }
+
+        if ($studentParam && $role !== 'STUDENT') {
             $sql .= ' AND r.student_id = ?';
             $params[] = (int)$studentParam;
+        }
+
+        if ($statusParam) {
+            $sql .= ' AND r.status = ?';
+            $params[] = trim($statusParam);
         }
 
         $sql .= ' ORDER BY r.id DESC';
@@ -463,6 +486,10 @@ class AcademicController {
         $rows = $stmt->fetchAll() ?: [];
 
         foreach ($rows as &$r) {
+            $r['id'] = (int)$r['id'];
+            $r['student'] = (int)$r['student_id'];
+            $r['unit'] = (int)$r['unit_id'];
+            $r['semester'] = $r['semester_id'] ? (int)$r['semester_id'] : null;
             $r['student_name'] = trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? '')) ?: $r['username'];
             $r['student_registration_number'] = $r['registration_number'] ?? null;
         }
