@@ -24,6 +24,12 @@ class ExamController {
             if (!in_array('created_by_id', $cols, true)) {
                 $db->exec('ALTER TABLE academic_onlineexam ADD COLUMN created_by_id INT NULL');
             }
+            if (!in_array('semester_id', $cols, true)) {
+                $db->exec('ALTER TABLE academic_onlineexam ADD COLUMN semester_id INT NULL');
+            }
+            if (!in_array('unit_id', $cols, true)) {
+                $db->exec('ALTER TABLE academic_onlineexam ADD COLUMN unit_id INT NULL');
+            }
         } catch (\Throwable $e) {}
     }
 
@@ -61,23 +67,31 @@ class ExamController {
         $isAdmin = in_array($role, ['ADMIN', 'MANAGER', 'DIRECTOR'], true);
 
         if ($isAdmin) {
-            $sql = 'SELECT e.*, c.name as course_name, (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count 
+            $sql = 'SELECT e.*, c.name as course_name, s.name as semester_name, u.name as unit_name, u.code as unit_code,
+                    (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count 
                     FROM academic_onlineexam e 
                     LEFT JOIN academic_course c ON e.course_id = c.id
+                    LEFT JOIN academic_semester s ON e.semester_id = s.id
+                    LEFT JOIN academic_unit u ON e.unit_id = u.id
                     ORDER BY e.id DESC';
             $stmt = $db->query($sql);
         } elseif ($role === 'INSTRUCTOR') {
-            $sql = 'SELECT e.*, c.name as course_name, (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count 
+            $sql = 'SELECT e.*, c.name as course_name, s.name as semester_name, u.name as unit_name, u.code as unit_code,
+                    (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count 
                     FROM academic_onlineexam e 
                     LEFT JOIN academic_course c ON e.course_id = c.id
+                    LEFT JOIN academic_semester s ON e.semester_id = s.id
+                    LEFT JOIN academic_unit u ON e.unit_id = u.id
                     WHERE e.created_by_id = ? OR c.instructor_id = ?
                     ORDER BY e.id DESC';
             $stmt = $db->prepare($sql);
             $stmt->execute([$uid, $uid]);
         } else {
-            $sql = 'SELECT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.duration_minutes, e.is_active, e.created_at 
+            $sql = 'SELECT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.semester_id, s.name as semester_name, e.unit_id, u.name as unit_name, u.code as unit_code, e.duration_minutes, e.is_active, e.created_at 
                     FROM academic_onlineexam e
                     LEFT JOIN academic_course c ON e.course_id = c.id
+                    LEFT JOIN academic_semester s ON e.semester_id = s.id
+                    LEFT JOIN academic_unit u ON e.unit_id = u.id
                     WHERE e.is_active = 1 ORDER BY e.id DESC';
             $stmt = $db->query($sql);
         }
@@ -86,6 +100,8 @@ class ExamController {
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
             $r['course'] = !empty($r['course_id']) ? (int)$r['course_id'] : null;
+            $r['semester'] = !empty($r['semester_id']) ? (int)$r['semester_id'] : null;
+            $r['unit'] = !empty($r['unit_id']) ? (int)$r['unit_id'] : null;
             $r['duration_minutes'] = (int)($r['duration_minutes'] ?? 60);
             $r['is_active'] = (bool)($r['is_active'] ?? true);
             if (isset($r['questions'])) {
@@ -110,13 +126,14 @@ class ExamController {
         self::ensureExamSchema($db);
         $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
 
-        $uStmt = $db->prepare('SELECT u.course_id, u.registration_number, u.username, u.email, c.name as course_name 
+        $uStmt = $db->prepare('SELECT u.course_id, u.semester_id, u.registration_number, u.username, u.email, c.name as course_name 
                                FROM users_user u 
                                LEFT JOIN academic_course c ON u.course_id = c.id 
                                WHERE u.id = ? LIMIT 1');
         $uStmt->execute([$uid]);
         $uRow = $uStmt->fetch() ?: [];
         $courseId = !empty($uRow['course_id']) ? (int)$uRow['course_id'] : 0;
+        $semesterId = !empty($uRow['semester_id']) ? (int)$uRow['semester_id'] : 0;
         $regNo = trim((string)($uRow['registration_number'] ?? ''));
         $username = trim((string)($uRow['username'] ?? ''));
         $email = trim((string)($uRow['email'] ?? ''));
@@ -127,12 +144,19 @@ class ExamController {
         }
         $placeholders = implode(',', array_fill(0, count($identifiers), 'LOWER(?)'));
 
-        $sql = "SELECT DISTINCT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.duration_minutes, e.is_active, e.created_at
+        $sql = "SELECT DISTINCT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.semester_id, s.name as semester_name, e.unit_id, un.name as unit_name, un.code as unit_code, e.duration_minutes, e.is_active, e.created_at
                 FROM academic_onlineexam e
                 LEFT JOIN academic_course c ON e.course_id = c.id
+                LEFT JOIN academic_semester s ON e.semester_id = s.id
+                LEFT JOIN academic_unit un ON e.unit_id = un.id
                 WHERE e.is_active = 1
                   AND (
-                    e.course_id = ?
+                    (e.unit_id IS NOT NULL AND (
+                        e.unit_id IN (SELECT unit_id FROM academic_unitregistration WHERE student_id = ?)
+                        OR (e.course_id = ? AND (e.semester_id IS NULL OR e.semester_id = ?))
+                    ))
+                    OR (e.unit_id IS NULL AND e.semester_id IS NOT NULL AND e.course_id = ? AND e.semester_id = ?)
+                    OR (e.unit_id IS NULL AND e.semester_id IS NULL AND e.course_id = ?)
                     OR e.course_id IN (SELECT course_id FROM academic_shortcourse_enrollment WHERE student_id = ?)
                     OR e.id IN (SELECT exam_id FROM academic_onlineexamattendance WHERE LOWER(TRIM(student_reg_no)) IN ({$placeholders}))
                   )
@@ -141,7 +165,7 @@ class ExamController {
                     WHERE a.exam_id = e.id AND LOWER(TRIM(a.student_reg_no)) IN ({$placeholders}) AND a.has_submitted = 1
                   )
                 ORDER BY e.id DESC";
-        $params = array_merge([$courseId, $uid], $identifiers, $identifiers);
+        $params = array_merge([$uid, $courseId, $semesterId, $courseId, $semesterId, $courseId, $uid], $identifiers, $identifiers);
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
         $rows = $stmt->fetchAll() ?: [];
@@ -287,6 +311,8 @@ class ExamController {
 
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
         $courseId = !empty($input['course']) ? (int)$input['course'] : (!empty($input['course_id']) ? (int)$input['course_id'] : null);
+        $semesterId = !empty($input['semester']) ? (int)$input['semester'] : (!empty($input['semester_id']) ? (int)$input['semester_id'] : null);
+        $unitId = !empty($input['unit']) ? (int)$input['unit'] : (!empty($input['unit_id']) ? (int)$input['unit_id'] : null);
 
         if (!self::canManageExam($user, $db, null, $courseId)) {
             http_response_code(403);
@@ -313,8 +339,8 @@ class ExamController {
             $className = (string)($cStmt->fetchColumn() ?: 'Short Course');
         }
 
-        $stmt = $db->prepare('INSERT INTO academic_onlineexam (title, class_name, course_id, created_by_id, duration_minutes, is_active, questions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
-        $stmt->execute([$title, $className, $courseId, $uid, $duration, $isActive, $questions]);
+        $stmt = $db->prepare('INSERT INTO academic_onlineexam (title, class_name, course_id, semester_id, unit_id, created_by_id, duration_minutes, is_active, questions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())');
+        $stmt->execute([$title, $className, $courseId, $semesterId, $unitId, $uid, $duration, $isActive, $questions]);
         $newId = (int)$db->lastInsertId();
 
         http_response_code(201);
@@ -323,6 +349,8 @@ class ExamController {
             'title' => $title,
             'class_name' => $className,
             'course' => $courseId,
+            'semester' => $semesterId,
+            'unit' => $unitId,
             'duration_minutes' => $duration,
             'is_active' => (bool)$isActive,
             'questions' => json_decode($questions, true),
@@ -350,6 +378,16 @@ class ExamController {
             $cid = !empty($input['course']) ? (int)$input['course'] : (!empty($input['course_id']) ? (int)$input['course_id'] : null);
             $fields[] = 'course_id = ?';
             $params[] = $cid;
+        }
+        if (array_key_exists('semester', $input) || array_key_exists('semester_id', $input)) {
+            $sid = !empty($input['semester']) ? (int)$input['semester'] : (!empty($input['semester_id']) ? (int)$input['semester_id'] : null);
+            $fields[] = 'semester_id = ?';
+            $params[] = $sid;
+        }
+        if (array_key_exists('unit', $input) || array_key_exists('unit_id', $input)) {
+            $uidVal = !empty($input['unit']) ? (int)$input['unit'] : (!empty($input['unit_id']) ? (int)$input['unit_id'] : null);
+            $fields[] = 'unit_id = ?';
+            $params[] = $uidVal;
         }
         if (isset($input['duration_minutes'])) { $fields[] = 'duration_minutes = ?'; $params[] = (int)$input['duration_minutes']; }
         if (isset($input['is_active'])) { $fields[] = 'is_active = ?'; $params[] = (int)(bool)$input['is_active']; }
@@ -388,7 +426,7 @@ class ExamController {
         }
 
         $db = Database::getConnection();
-        $stmt = $db->prepare('SELECT a.*, u.first_name, u.last_name, u.username, u.email
+        $stmt = $db->prepare('SELECT a.*, u.first_name, u.last_name, u.username, u.email, u.registration_number
                               FROM academic_onlineexamattendance a
                               LEFT JOIN users_user u ON (LOWER(u.registration_number) = LOWER(a.student_reg_no) OR LOWER(u.username) = LOWER(a.student_reg_no) OR LOWER(u.email) = LOWER(a.student_reg_no))
                               WHERE a.exam_id = ? ORDER BY a.id DESC');
@@ -400,6 +438,7 @@ class ExamController {
             $r['has_started'] = (bool)$r['has_started'];
             $r['has_submitted'] = (bool)$r['has_submitted'];
             $r['score'] = $r['score'] !== null ? (float)$r['score'] : null;
+            $r['answers'] = json_decode($r['answers'] ?? '[]', true) ?: [];
             $r['student_name'] = trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? '')) ?: ($r['username'] ?? $r['student_reg_no']);
         }
         echo json_encode($rows);

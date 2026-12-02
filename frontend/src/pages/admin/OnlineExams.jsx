@@ -5,7 +5,7 @@ import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { 
   FileText, Plus, Trash2, Edit3, Users, ChevronRight, 
-  Check, AlertCircle, X, HelpCircle, Save, CheckCircle2, Sparkles, Loader2
+  Check, AlertCircle, X, HelpCircle, Save, CheckCircle2, Sparkles, Loader2, Printer
 } from 'lucide-react';
 
 const OnlineExams = () => {
@@ -15,6 +15,8 @@ const OnlineExams = () => {
 
   const [exams, setExams] = useState([]);
   const [courses, setCourses] = useState([]);
+  const [semesters, setSemesters] = useState([]);
+  const [units, setUnits] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -25,6 +27,8 @@ const OnlineExams = () => {
   const [examTitle, setExamTitle] = useState('');
   const [examClass, setExamClass] = useState('Computer Studies');
   const [examCourseId, setExamCourseId] = useState(preselectedCourseId);
+  const [examSemesterId, setExamSemesterId] = useState('');
+  const [examUnitId, setExamUnitId] = useState('');
   const [examDuration, setExamDuration] = useState(60);
   const [examActive, setExamActive] = useState(true);
 
@@ -59,6 +63,24 @@ const OnlineExams = () => {
     }
   };
 
+  const fetchCourseChildren = async (courseId) => {
+    if (!courseId) {
+      setSemesters([]);
+      setUnits([]);
+      return;
+    }
+    try {
+      const [semRes, unitRes] = await Promise.all([
+        api.get(`/academic/semesters/?course=${courseId}`),
+        api.get(`/academic/units/?course=${courseId}`)
+      ]);
+      setSemesters(semRes.data || []);
+      setUnits(unitRes.data || []);
+    } catch (err) {
+      console.error('Error loading modules/units:', err);
+    }
+  };
+
   const fetchExams = async () => {
     setLoading(true);
     try {
@@ -76,6 +98,10 @@ const OnlineExams = () => {
     setEditingExam(null);
     setExamTitle('');
     setExamCourseId(preselectedCourseId);
+    setExamSemesterId('');
+    setExamUnitId('');
+    if (preselectedCourseId) fetchCourseChildren(preselectedCourseId);
+    else { setSemesters([]); setUnits([]); }
     const matchedCourse = courses.find(c => c.id.toString() === preselectedCourseId.toString());
     setExamClass(matchedCourse ? matchedCourse.name : 'Short Course');
     setExamDuration(60);
@@ -131,7 +157,11 @@ const OnlineExams = () => {
   const handleOpenEditModal = (exam) => {
     setEditingExam(exam);
     setExamTitle(exam.title);
-    setExamCourseId(exam.course || '');
+    const cid = exam.course ? String(exam.course) : '';
+    setExamCourseId(cid);
+    setExamSemesterId(exam.semester ? String(exam.semester) : '');
+    setExamUnitId(exam.unit ? String(exam.unit) : '');
+    fetchCourseChildren(cid);
     setExamClass(exam.class_name);
     setExamDuration(exam.duration_minutes);
     setExamActive(exam.is_active);
@@ -252,6 +282,8 @@ const OnlineExams = () => {
       title: examTitle,
       class_name: examClass,
       course: examCourseId ? parseInt(examCourseId, 10) : null,
+      semester: examSemesterId ? parseInt(examSemesterId, 10) : null,
+      unit: examUnitId ? parseInt(examUnitId, 10) : null,
       duration_minutes: parseInt(examDuration),
       is_active: examActive,
       questions: questions
@@ -335,6 +367,242 @@ const OnlineExams = () => {
     }
   };
 
+  const escapeHtml = (str) => String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const openInstitutionalPrint = (title, bodyHtml) => {
+    const win = window.open('', '_blank', 'width=960,height=1050');
+    if (!win) {
+      alert('Please allow pop-ups in your browser to print or download the PDF.');
+      return;
+    }
+    const logoUrl = `${window.location.origin}/logo.png`;
+    win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(title)}</title>
+  <style>
+    @page { size: A4; margin: 16mm 15mm; }
+    * { box-sizing: border-box; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; margin: 0; padding: 20px; background: #fff; font-size: 12px; line-height: 1.5; }
+    .toolbar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 16px; }
+    .btn-print { background: #0000FE; color: #fff; border: none; padding: 10px 20px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px; }
+    .btn-close { background: #f1f5f9; color: #475569; border: none; padding: 10px 16px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px; }
+    .header { display: flex; align-items: center; gap: 16px; border-bottom: 3px double #0000FE; padding-bottom: 12px; margin-bottom: 16px; }
+    .header img { width: 64px; height: 64px; object-fit: contain; }
+    .header-text h1 { margin: 0; font-size: 18px; color: #0000FE; letter-spacing: 0.5px; text-transform: uppercase; }
+    .header-text p { margin: 2px 0 0; font-size: 11px; color: #475569; font-weight: 600; }
+    .doc-title { text-align: center; background: #f8fafc; border: 1px solid #cbd5e1; padding: 8px 12px; border-radius: 6px; margin-bottom: 14px; }
+    .doc-title h2 { margin: 0; font-size: 15px; text-transform: uppercase; letter-spacing: 0.6px; color: #0f172a; }
+    .meta-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 16px; border: 1px solid #e2e8f0; border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; background: #fcfcfd; }
+    .meta-item strong { color: #475569; font-size: 10px; text-transform: uppercase; display: block; }
+    .meta-item span { font-weight: 700; color: #0f172a; font-size: 12px; }
+    .q-block { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px dashed #e2e8f0; page-break-inside: avoid; }
+    .q-title { font-weight: 700; margin-bottom: 6px; color: #0f172a; }
+    .opt-list { list-style: none; padding-left: 14px; margin: 4px 0; }
+    .opt-list li { margin-bottom: 3px; }
+    .opt-correct { color: #047857; font-weight: 700; }
+    .write-lines { border-bottom: 1px solid #94a3b8; height: 22px; margin-top: 6px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 11px; }
+    th, td { border: 1px solid #cbd5e1; padding: 7px 9px; text-align: left; vertical-align: top; }
+    th { background: #f1f5f9; font-size: 10px; text-transform: uppercase; color: #334155; }
+    .badge-pass { color: #047857; font-weight: 800; }
+    .badge-fail { color: #dc2626; font-weight: 800; }
+    .sig-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-top: 32px; page-break-inside: avoid; }
+    .sig-box { border-top: 1px solid #475569; padding-top: 6px; text-align: center; font-size: 10px; font-weight: 700; color: #475569; text-transform: uppercase; }
+    .footer-note { margin-top: 18px; font-size: 10px; color: #64748b; text-align: center; border-top: 1px solid #e2e8f0; padding-top: 8px; }
+    @media print {
+      .toolbar { display: none !important; }
+      body { padding: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button class="btn-close" onclick="window.close()">Close</button>
+    <button class="btn-print" onclick="window.print()">Print / Save as PDF</button>
+  </div>
+  <div class="header">
+    <img src="${logoUrl}" alt="Logo" onerror="this.style.display='none'" />
+    <div class="header-text">
+      <h1>HEADWAY COLLEGE OF PROFESSIONAL STUDIES</h1>
+      <p>Learning for Global Relevance &bull; Official Academic &amp; Examination Registry</p>
+    </div>
+  </div>
+  ${bodyHtml}
+  <div class="footer-note">Generated on ${escapeHtml(new Date().toLocaleString())} &bull; Official Institutional Record for Physical Filing</div>
+</body>
+</html>`);
+    win.document.close();
+  };
+
+  const handlePrintExamPaper = (exam, withAnswerKey = false) => {
+    const qs = Array.isArray(exam.questions) ? exam.questions : [];
+    const letters = ['A', 'B', 'C', 'D', 'E', 'F'];
+    const questionsHtml = qs.map((q, idx) => {
+      const qText = escapeHtml(q.question_text || q.question || '');
+      if ((q.question_type || 'multiple_choice') === 'text') {
+        const ansHtml = withAnswerKey
+          ? `<div style="margin-top:6px;color:#047857;font-weight:700;">Expected Answer: ${escapeHtml(q.correct_answer_text || 'N/A')}</div>`
+          : `<div class="write-lines"></div><div class="write-lines"></div>`;
+        return `<div class="q-block"><div class="q-title">${idx + 1}. ${qText}</div>${ansHtml}</div>`;
+      }
+      const opts = Array.isArray(q.options) ? q.options : [];
+      const correctIdx = typeof q.correct_option_index === 'number' ? q.correct_option_index : -1;
+      const optsHtml = opts.map((opt, oIdx) => {
+        const isCorrect = withAnswerKey && oIdx === correctIdx;
+        return `<li class="${isCorrect ? 'opt-correct' : ''}">${letters[oIdx] || (oIdx + 1)}. ${escapeHtml(opt)}${isCorrect ? ' &#10003; (Correct)' : ''}</li>`;
+      }).join('');
+      return `<div class="q-block"><div class="q-title">${idx + 1}. ${qText}</div><ul class="opt-list">${optsHtml}</ul></div>`;
+    }).join('');
+
+    const bodyHtml = `
+      <div class="doc-title"><h2>${escapeHtml(exam.title)} ${withAnswerKey ? '— MARKING SCHEME / ANSWER KEY' : '— EXAMINATION PAPER'}</h2></div>
+      <div class="meta-grid">
+        <div class="meta-item"><strong>Course / Class</strong><span>${escapeHtml(exam.course_name || exam.class_name || 'General')}</span></div>
+        <div class="meta-item"><strong>Module / Unit</strong><span>${escapeHtml([exam.semester_name, exam.unit_code ? `${exam.unit_code} - ${exam.unit_name}` : exam.unit_name].filter(Boolean).join(' / ') || 'General Assessment')}</span></div>
+        <div class="meta-item"><strong>Duration</strong><span>${escapeHtml(exam.duration_minutes)} Minutes</span></div>
+        <div class="meta-item"><strong>Total Questions</strong><span>${qs.length}</span></div>
+        ${!withAnswerKey ? `
+        <div class="meta-item"><strong>Candidate Full Name</strong><span>____________________________________</span></div>
+        <div class="meta-item"><strong>Registration Number</strong><span>____________________________________</span></div>` : ''}
+      </div>
+      <p style="font-size:11px;color:#475569;margin-bottom:14px;"><strong>Instructions:</strong> Answer all questions clearly. Total marks: ${qs.length}.</p>
+      ${questionsHtml || '<p>No questions recorded for this examination.</p>'}
+      <div class="sig-row">
+        <div class="sig-box">Examiner / Instructor Signature &amp; Date</div>
+        <div class="sig-box">Head of Department / Supervisor</div>
+        <div class="sig-box">Official College Stamp</div>
+      </div>
+    `;
+    openInstitutionalPrint(`${exam.title} - ${withAnswerKey ? 'Answer Key' : 'Exam Paper'}`, bodyHtml);
+  };
+
+  const handlePrintStudentTranscript = (exam, record) => {
+    const qs = Array.isArray(exam.questions) ? exam.questions : [];
+    const answers = record.answers && typeof record.answers === 'object' ? record.answers : {};
+    let correctCount = 0;
+
+    const rowsHtml = qs.map((q, idx) => {
+      const qText = escapeHtml(q.question_text || q.question || '');
+      const rawAns = answers[String(idx)] ?? answers[idx] ?? null;
+      let yourAns = 'Not answered';
+      let correctAns = '';
+      let isCorrect = false;
+
+      if ((q.question_type || 'multiple_choice') === 'text') {
+        correctAns = String(q.correct_answer_text || '');
+        yourAns = rawAns !== null && String(rawAns).trim() !== '' ? String(rawAns) : 'Not answered';
+        isCorrect = correctAns.trim() !== '' && yourAns.trim().toLowerCase() === correctAns.trim().toLowerCase();
+      } else {
+        const opts = Array.isArray(q.options) ? q.options : [];
+        const cIdx = typeof q.correct_option_index === 'number' ? q.correct_option_index : -1;
+        correctAns = opts[cIdx] ?? '';
+        if (rawAns !== null && rawAns !== '') {
+          const gIdx = parseInt(rawAns, 10);
+          yourAns = opts[gIdx] ?? 'Not answered';
+          isCorrect = gIdx === cIdx;
+        }
+      }
+      if (isCorrect) correctCount++;
+
+      return `
+        <tr>
+          <td style="text-align:center;font-weight:700;">${idx + 1}</td>
+          <td>${qText}</td>
+          <td>${escapeHtml(yourAns)}</td>
+          <td>${escapeHtml(correctAns)}</td>
+          <td class="${isCorrect ? 'badge-pass' : 'badge-fail'}" style="text-align:center;">${isCorrect ? '&#10003; Correct' : '&#10007; Missed'}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const scoreVal = record.score !== null && record.score !== undefined ? Number(record.score) : 0;
+    const statusLabel = scoreVal >= 50 ? 'PASS' : 'FAIL';
+
+    const bodyHtml = `
+      <div class="doc-title"><h2>OFFICIAL MARKED EXAMINATION TRANSCRIPT</h2></div>
+      <div class="meta-grid">
+        <div class="meta-item"><strong>Candidate Name</strong><span>${escapeHtml(record.student_name || record.student_reg_no)}</span></div>
+        <div class="meta-item"><strong>Registration No / Email</strong><span>${escapeHtml(record.registration_number || record.student_reg_no)}</span></div>
+        <div class="meta-item"><strong>Course / Program</strong><span>${escapeHtml(exam.course_name || exam.class_name || 'General')}</span></div>
+        <div class="meta-item"><strong>Module / Unit</strong><span>${escapeHtml([exam.semester_name, exam.unit_code ? `${exam.unit_code} - ${exam.unit_name}` : exam.unit_name].filter(Boolean).join(' / ') || 'General Assessment')}</span></div>
+        <div class="meta-item"><strong>Examination Title</strong><span>${escapeHtml(exam.title)}</span></div>
+        <div class="meta-item"><strong>Submitted On</strong><span>${escapeHtml(record.submitted_at ? new Date(record.submitted_at).toLocaleString() : 'N/A')}</span></div>
+        <div class="meta-item"><strong>Score &amp; Marks</strong><span>${scoreVal.toFixed(1)}% (${correctCount} / ${qs.length})</span></div>
+        <div class="meta-item"><strong>Final Result</strong><span class="${scoreVal >= 50 ? 'badge-pass' : 'badge-fail'}">${statusLabel}</span></div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:36px;text-align:center;">#</th>
+            <th>Question</th>
+            <th>Candidate Answer</th>
+            <th>Correct Answer</th>
+            <th style="width:90px;text-align:center;">Remark</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml}</tbody>
+      </table>
+      <div class="sig-row">
+        <div class="sig-box">Examiner / Instructor</div>
+        <div class="sig-box">Academic Registrar / Principal</div>
+        <div class="sig-box">Official College Seal</div>
+      </div>
+    `;
+    openInstitutionalPrint(`Transcript - ${record.student_name || record.student_reg_no}`, bodyHtml);
+  };
+
+  const handlePrintRosterSheet = (exam, list) => {
+    const rowsHtml = list.map((r, i) => {
+      const scoreText = r.has_submitted && r.score !== null ? `${Number(r.score).toFixed(1)}%` : '-';
+      const remark = r.has_submitted && r.score !== null ? (Number(r.score) >= 50 ? 'PASS' : 'FAIL') : (r.has_started ? 'IN PROGRESS' : 'PENDING');
+      return `
+        <tr>
+          <td style="text-align:center;">${i + 1}</td>
+          <td>${escapeHtml(r.student_name || r.student_reg_no)}</td>
+          <td>${escapeHtml(r.registration_number || r.student_reg_no)}</td>
+          <td style="text-align:center;">${r.has_submitted ? 'Submitted' : (r.has_started ? 'In Progress' : 'Not Started')}</td>
+          <td style="text-align:center;font-weight:700;">${scoreText}</td>
+          <td style="text-align:center;" class="${r.has_submitted && Number(r.score) >= 50 ? 'badge-pass' : (r.has_submitted ? 'badge-fail' : '')}">${remark}</td>
+        </tr>
+      `;
+    }).join('');
+
+    const bodyHtml = `
+      <div class="doc-title"><h2>EXAMINATION ATTENDANCE &amp; MARKSHEET</h2></div>
+      <div class="meta-grid">
+        <div class="meta-item"><strong>Examination Title</strong><span>${escapeHtml(exam.title)}</span></div>
+        <div class="meta-item"><strong>Course / Class</strong><span>${escapeHtml(exam.course_name || exam.class_name || 'General')}</span></div>
+        <div class="meta-item"><strong>Module / Unit</strong><span>${escapeHtml([exam.semester_name, exam.unit_code ? `${exam.unit_code} - ${exam.unit_name}` : exam.unit_name].filter(Boolean).join(' / ') || 'General Assessment')}</span></div>
+        <div class="meta-item"><strong>Total Candidates</strong><span>${list.length}</span></div>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:36px;text-align:center;">#</th>
+            <th>Candidate Name</th>
+            <th>Reg No / Email</th>
+            <th style="text-align:center;">Status</th>
+            <th style="text-align:center;">Score</th>
+            <th style="text-align:center;">Grade</th>
+          </tr>
+        </thead>
+        <tbody>${rowsHtml || '<tr><td colspan="6" style="text-align:center;">No candidates recorded.</td></tr>'}</tbody>
+      </table>
+      <div class="sig-row">
+        <div class="sig-box">Examiner / Instructor</div>
+        <div class="sig-box">Academic Registrar</div>
+        <div class="sig-box">Official College Stamp</div>
+      </div>
+    `;
+    openInstitutionalPrint(`Marksheet - ${exam.title}`, bodyHtml);
+  };
+
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-20">
       <div className="flex justify-between items-end">
@@ -385,6 +653,11 @@ const OnlineExams = () => {
                 </div>
                 <div>
                   <h3 className="text-lg font-black text-slate-800 line-clamp-1">{exam.title}</h3>
+                  {(exam.semester_name || exam.unit_name) && (
+                    <p className="text-blue-600 text-[11px] font-bold mt-1 line-clamp-1">
+                      {[exam.semester_name, exam.unit_code ? `${exam.unit_code}: ${exam.unit_name}` : exam.unit_name].filter(Boolean).join(' • ')}
+                    </p>
+                  )}
                   <p className="text-slate-400 text-xs font-bold mt-1">Duration: {exam.duration_minutes} Minutes</p>
                   <p className="text-slate-400 text-xs font-bold mt-0.5">Questions: {exam.questions?.length || 0}</p>
                 </div>
@@ -399,7 +672,21 @@ const OnlineExams = () => {
                   <span>Attendance ({exam.attendance_count || 0})</span>
                 </button>
 
-                <div className="flex gap-2">
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => handlePrintExamPaper(exam, false)}
+                    className="p-2.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl transition-all"
+                    title="Print / Download Exam Paper"
+                  >
+                    <Printer size={14} />
+                  </button>
+                  <button
+                    onClick={() => handlePrintExamPaper(exam, true)}
+                    className="p-2.5 bg-amber-50 hover:bg-amber-100 text-amber-700 rounded-xl transition-all text-[10px] font-black"
+                    title="Print Marking Scheme / Answer Key"
+                  >
+                    KEY
+                  </button>
                   <button
                     onClick={() => handleOpenEditModal(exam)}
                     className="p-2.5 bg-blue-50 hover:bg-blue-100 text-blue-600 rounded-xl transition-all"
@@ -439,7 +726,7 @@ const OnlineExams = () => {
 
             <form onSubmit={handleSaveExam} className="flex-1 overflow-y-auto p-8 space-y-8">
               {/* Core Details */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 <div className="space-y-2">
                   <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Exam Title</label>
                   <input
@@ -458,6 +745,9 @@ const OnlineExams = () => {
                     onChange={(e) => {
                       const val = e.target.value;
                       setExamCourseId(val);
+                      setExamSemesterId('');
+                      setExamUnitId('');
+                      fetchCourseChildren(val);
                       const cObj = courses.find(c => c.id.toString() === val.toString());
                       if (cObj) setExamClass(cObj.name);
                     }}
@@ -467,6 +757,39 @@ const OnlineExams = () => {
                     {courses.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Module / Semester (Optional)</label>
+                  <select
+                    value={examSemesterId}
+                    onChange={(e) => {
+                      setExamSemesterId(e.target.value);
+                      setExamUnitId('');
+                    }}
+                    disabled={!examCourseId || semesters.length === 0}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold text-slate-700 disabled:opacity-50"
+                  >
+                    <option value="">All Modules / Course-Wide</option>
+                    {semesters.map(s => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Specific Unit (Optional)</label>
+                  <select
+                    value={examUnitId}
+                    onChange={(e) => setExamUnitId(e.target.value)}
+                    disabled={!examCourseId || units.length === 0}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold text-slate-700 disabled:opacity-50"
+                  >
+                    <option value="">All Units</option>
+                    {units
+                      .filter(u => !examSemesterId || String(u.semester_id) === String(examSemesterId))
+                      .map(u => (
+                        <option key={u.id} value={u.id}>{u.code ? `${u.code} - ` : ''}{u.name}</option>
+                      ))}
                   </select>
                 </div>
                 <div className="space-y-2">
@@ -723,14 +1046,24 @@ const OnlineExams = () => {
       {showAttendanceModal && selectedExamForAttendance && createPortal(
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-[32px] w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="p-8 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10">
+            <div className="p-8 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10 gap-4">
               <div>
-                <h2 className="text-2xl font-black text-slate-800 tracking-tight">Attendance & Results</h2>
-                <p className="text-slate-500 text-xs font-bold mt-1">Manage exam roster for: {selectedExamForAttendance.title}</p>
+                <h2 className="text-2xl font-black text-slate-800 tracking-tight">Attendance &amp; Results</h2>
+                <p className="text-slate-500 text-xs font-bold mt-1">Manage exam roster &amp; print transcripts for: {selectedExamForAttendance.title}</p>
               </div>
-              <button onClick={() => setShowAttendanceModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">
-                <X size={20} />
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => handlePrintRosterSheet(selectedExamForAttendance, attendanceList)}
+                  className="flex items-center gap-1.5 px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 font-black rounded-xl text-xs uppercase tracking-wider transition-all"
+                >
+                  <Printer size={14} />
+                  Print Marksheet
+                </button>
+                <button onClick={() => setShowAttendanceModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto p-8 grid grid-cols-1 lg:grid-cols-3 gap-8">
@@ -821,7 +1154,17 @@ const OnlineExams = () => {
                                 <span className="text-slate-300">-</span>
                               )}
                             </td>
-                            <td className="px-6 py-4 text-right">
+                            <td className="px-6 py-4 text-right flex items-center justify-end gap-1.5">
+                              {record.has_submitted && (
+                                <button
+                                  onClick={() => handlePrintStudentTranscript(selectedExamForAttendance, record)}
+                                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-[10px] uppercase tracking-wider rounded-lg inline-flex items-center gap-1 transition-all"
+                                  title="Print Marked Student Transcript"
+                                >
+                                  <Printer size={12} />
+                                  Transcript
+                                </button>
+                              )}
                               <button
                                 onClick={() => handleRemoveStudent(record.student_reg_no)}
                                 className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-red-50 rounded-lg transition-all"
