@@ -154,8 +154,10 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                 </p>
               </div>
 
-              {activeExam.questions?.map((q, qIdx) => (
-                <div key={qIdx} className="space-y-4 border-b border-slate-50 pb-6">
+              {activeExam.questions?.map((q, qIdx) => {
+                const qKey = q.original_index !== undefined ? q.original_index : qIdx;
+                return (
+                <div key={qKey} className="space-y-4 border-b border-slate-50 pb-6">
                   <h3 className="text-sm font-black text-slate-800 leading-relaxed">
                     <span className="text-slate-400 mr-1.5 font-bold">Question {qIdx + 1}:</span>
                     {q.question_text}
@@ -166,11 +168,11 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                       <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Your Response</label>
                       <input
                         type="text"
-                        value={examAnswers[qIdx] || ''}
+                        value={examAnswers[qKey] || ''}
                         onChange={(e) => {
                           setExamAnswers({
                             ...examAnswers,
-                            [qIdx]: e.target.value
+                            [qKey]: e.target.value
                           });
                         }}
                         placeholder="Type your response here..."
@@ -180,7 +182,7 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                   ) : (
                     <div className="grid grid-cols-1 gap-3">
                       {q.options?.map((opt, optIdx) => {
-                        const isSelected = examAnswers[qIdx] === optIdx;
+                        const isSelected = examAnswers[qKey] === optIdx;
                         return (
                           <button
                             key={optIdx}
@@ -188,7 +190,7 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                             onClick={() => {
                               setExamAnswers({
                                 ...examAnswers,
-                                [qIdx]: optIdx
+                                [qKey]: optIdx
                               });
                             }}
                             className={`w-full text-left p-4 rounded-2xl border font-bold text-xs flex justify-between items-center transition-all ${
@@ -209,7 +211,8 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
@@ -227,21 +230,30 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
               </div>
               <div className="space-y-2">
                 <h3 className="text-3xl font-black text-slate-800">Exam Submitted!</h3>
-                <p className="text-slate-400 font-bold text-sm">Here is your grading score response:</p>
+                <p className="text-slate-400 font-bold text-sm">
+                  {examResult.results_released === false
+                    ? 'Your responses have been recorded and are awaiting instructor review.'
+                    : 'Here is your grading score response:'}
+                </p>
               </div>
               
-              <div className="bg-slate-50 border border-slate-100 rounded-3xl p-8 max-w-sm mx-auto space-y-4">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Score Percentage</span>
-                  <h4 className="text-5xl font-black text-[#0000FE] mt-1">{examResult.score.toFixed(1)}%</h4>
-                </div>
-                <div className="border-t border-slate-100 pt-4 flex justify-between text-xs font-bold text-slate-500">
-                  <span>Correct Answers:</span>
-                  <span className="font-black text-slate-700">{examResult.correct_count} / {examResult.total_questions}</span>
-                </div>
-              </div>
+              {examResult.results_released !== false && (
+                <>
+                  <div className="bg-slate-50 border border-slate-100 rounded-3xl p-8 max-w-sm mx-auto space-y-4">
+                    <div>
+                      <span className="text-[10px] font-black uppercase tracking-widest text-slate-400">Score Percentage</span>
+                      <h4 className="text-5xl font-black text-[#0000FE] mt-1">{Number(examResult.score || 0).toFixed(1)}%</h4>
+                      <span className={`inline-block mt-2 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-widest ${examResult.passed ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-700'}`}>
+                        {examResult.passed ? 'PASS' : 'FAIL'} (Pass Mark: {examResult.pass_mark ?? 50}%)
+                      </span>
+                    </div>
+                    <div className="border-t border-slate-100 pt-4 flex justify-between text-xs font-bold text-slate-500">
+                      <span>Correct Answers:</span>
+                      <span className="font-black text-slate-700">{examResult.correct_count} / {examResult.total_questions}</span>
+                    </div>
+                  </div>
 
-              {examResult.missed_questions && examResult.missed_questions.length > 0 ? (
+                  {examResult.missed_questions && examResult.missed_questions.length > 0 ? (
                 <div className="text-left space-y-4 max-w-2xl mx-auto pt-4">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-2">
                     <h4 className="text-xs font-black uppercase tracking-widest text-slate-700">
@@ -275,10 +287,12 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                     ))}
                   </div>
                 </div>
-              ) : examResult.total_questions > 0 && (
-                <div className="max-w-sm mx-auto p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-700 font-black text-xs">
-                  Perfect score! You answered every question correctly.
-                </div>
+                  ) : examResult.total_questions > 0 && (
+                    <div className="max-w-sm mx-auto p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-700 font-black text-xs">
+                      Perfect score! You answered every question correctly.
+                    </div>
+                  )}
+                </>
               )}
 
               <button

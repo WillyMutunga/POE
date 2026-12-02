@@ -5,7 +5,7 @@ import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import { 
   FileText, Plus, Trash2, Edit3, Users, ChevronRight, 
-  Check, AlertCircle, X, HelpCircle, Save, CheckCircle2, Sparkles, Loader2, Printer
+  Check, AlertCircle, X, HelpCircle, Save, CheckCircle2, Sparkles, Loader2, Printer, RotateCcw, ClipboardCheck, UserPlus
 } from 'lucide-react';
 
 const OnlineExams = () => {
@@ -30,7 +30,18 @@ const OnlineExams = () => {
   const [examSemesterId, setExamSemesterId] = useState('');
   const [examUnitId, setExamUnitId] = useState('');
   const [examDuration, setExamDuration] = useState(60);
+  const [examPassMark, setExamPassMark] = useState(50);
+  const [examAvailableFrom, setExamAvailableFrom] = useState('');
+  const [examAvailableUntil, setExamAvailableUntil] = useState('');
+  const [examShuffle, setExamShuffle] = useState(false);
+  const [examReleaseResults, setExamReleaseResults] = useState(true);
   const [examActive, setExamActive] = useState(true);
+
+  // Manual grading & import states
+  const [importingStudents, setImportingStudents] = useState(false);
+  const [reviewRecord, setReviewRecord] = useState(null);
+  const [manualGradesDraft, setManualGradesDraft] = useState({});
+  const [savingGrades, setSavingGrades] = useState(false);
 
   // AI Question Generator states
   const [aiPrompt, setAiPrompt] = useState('');
@@ -105,6 +116,11 @@ const OnlineExams = () => {
     const matchedCourse = courses.find(c => c.id.toString() === preselectedCourseId.toString());
     setExamClass(matchedCourse ? matchedCourse.name : 'Short Course');
     setExamDuration(60);
+    setExamPassMark(50);
+    setExamAvailableFrom('');
+    setExamAvailableUntil('');
+    setExamShuffle(false);
+    setExamReleaseResults(true);
     setExamActive(true);
     setAiPrompt('');
     setQuestions([
@@ -164,6 +180,11 @@ const OnlineExams = () => {
     fetchCourseChildren(cid);
     setExamClass(exam.class_name);
     setExamDuration(exam.duration_minutes);
+    setExamPassMark(exam.pass_mark ?? 50);
+    setExamAvailableFrom(exam.available_from ? String(exam.available_from).replace(' ', 'T').slice(0, 16) : '');
+    setExamAvailableUntil(exam.available_until ? String(exam.available_until).replace(' ', 'T').slice(0, 16) : '');
+    setExamShuffle(Boolean(exam.shuffle_questions));
+    setExamReleaseResults(exam.release_results !== undefined ? Boolean(exam.release_results) : true);
     setExamActive(exam.is_active);
     setQuestions(exam.questions || []);
     setShowModal(true);
@@ -285,6 +306,11 @@ const OnlineExams = () => {
       semester: examSemesterId ? parseInt(examSemesterId, 10) : null,
       unit: examUnitId ? parseInt(examUnitId, 10) : null,
       duration_minutes: parseInt(examDuration),
+      pass_mark: parseInt(examPassMark, 10) || 50,
+      available_from: examAvailableFrom ? `${examAvailableFrom}:00` : null,
+      available_until: examAvailableUntil ? `${examAvailableUntil}:00` : null,
+      shuffle_questions: examShuffle,
+      release_results: examReleaseResults,
       is_active: examActive,
       questions: questions
     };
@@ -364,6 +390,75 @@ const OnlineExams = () => {
       } catch (err) {
         console.error('Error removing student:', err);
       }
+    }
+  };
+
+  const handleImportStudents = async () => {
+    if (!selectedExamForAttendance) return;
+    setImportingStudents(true);
+    try {
+      const res = await api.post(`/academic/online-exams/${selectedExamForAttendance.id}/import-students/`);
+      alert(`Imported ${res.data?.added_count ?? 0} new student(s) (out of ${res.data?.total_matched ?? 0} enrolled).`);
+      fetchAttendanceList(selectedExamForAttendance.id);
+      fetchExams();
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to import students.');
+    } finally {
+      setImportingStudents(false);
+    }
+  };
+
+  const handleResetAttempt = async (record) => {
+    if (!window.confirm(`Allow ${record.student_name || record.student_reg_no} to retake this exam? Their current attempt will be reset.`)) return;
+    try {
+      await api.post(`/academic/online-exams/${selectedExamForAttendance.id}/reset-attempt/`, {
+        attendance_id: record.id
+      });
+      fetchAttendanceList(selectedExamForAttendance.id);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to reset student attempt.');
+    }
+  };
+
+  const handleOpenReviewModal = (record) => {
+    const qs = Array.isArray(selectedExamForAttendance?.questions) ? selectedExamForAttendance.questions : [];
+    const answers = record.answers && typeof record.answers === 'object' ? record.answers : {};
+    const existingManual = record.manual_grades && typeof record.manual_grades === 'object' ? record.manual_grades : {};
+    const draft = {};
+    qs.forEach((q, idx) => {
+      const key = String(idx);
+      if (key in existingManual) {
+        draft[key] = Boolean(existingManual[key]);
+      } else {
+        const rawAns = answers[key] ?? answers[idx] ?? null;
+        if ((q.question_type || 'multiple_choice') === 'text') {
+          const expected = String(q.correct_answer_text || '').trim().toLowerCase();
+          const given = String(rawAns ?? '').trim().toLowerCase();
+          draft[key] = expected !== '' && given === expected;
+        } else {
+          const cIdx = typeof q.correct_option_index === 'number' ? q.correct_option_index : -1;
+          draft[key] = rawAns !== null && rawAns !== '' && parseInt(rawAns, 10) === cIdx;
+        }
+      }
+    });
+    setManualGradesDraft(draft);
+    setReviewRecord(record);
+  };
+
+  const handleSaveManualGrades = async () => {
+    if (!reviewRecord || !selectedExamForAttendance) return;
+    setSavingGrades(true);
+    try {
+      await api.post(`/academic/online-exams/${selectedExamForAttendance.id}/grade-submission/`, {
+        attendance_id: reviewRecord.id,
+        manual_grades: manualGradesDraft
+      });
+      setReviewRecord(null);
+      fetchAttendanceList(selectedExamForAttendance.id);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to save grades.');
+    } finally {
+      setSavingGrades(false);
     }
   };
 
@@ -485,6 +580,8 @@ const OnlineExams = () => {
   const handlePrintStudentTranscript = (exam, record) => {
     const qs = Array.isArray(exam.questions) ? exam.questions : [];
     const answers = record.answers && typeof record.answers === 'object' ? record.answers : {};
+    const manualGrades = record.manual_grades && typeof record.manual_grades === 'object' ? record.manual_grades : {};
+    const passMark = Number(exam.pass_mark ?? 50);
     let correctCount = 0;
 
     const rowsHtml = qs.map((q, idx) => {
@@ -497,7 +594,9 @@ const OnlineExams = () => {
       if ((q.question_type || 'multiple_choice') === 'text') {
         correctAns = String(q.correct_answer_text || '');
         yourAns = rawAns !== null && String(rawAns).trim() !== '' ? String(rawAns) : 'Not answered';
-        isCorrect = correctAns.trim() !== '' && yourAns.trim().toLowerCase() === correctAns.trim().toLowerCase();
+        isCorrect = String(idx) in manualGrades
+          ? Boolean(manualGrades[String(idx)])
+          : (correctAns.trim() !== '' && yourAns.trim().toLowerCase() === correctAns.trim().toLowerCase());
       } else {
         const opts = Array.isArray(q.options) ? q.options : [];
         const cIdx = typeof q.correct_option_index === 'number' ? q.correct_option_index : -1;
@@ -505,7 +604,9 @@ const OnlineExams = () => {
         if (rawAns !== null && rawAns !== '') {
           const gIdx = parseInt(rawAns, 10);
           yourAns = opts[gIdx] ?? 'Not answered';
-          isCorrect = gIdx === cIdx;
+          isCorrect = String(idx) in manualGrades ? Boolean(manualGrades[String(idx)]) : (gIdx === cIdx);
+        } else if (String(idx) in manualGrades) {
+          isCorrect = Boolean(manualGrades[String(idx)]);
         }
       }
       if (isCorrect) correctCount++;
@@ -522,7 +623,7 @@ const OnlineExams = () => {
     }).join('');
 
     const scoreVal = record.score !== null && record.score !== undefined ? Number(record.score) : 0;
-    const statusLabel = scoreVal >= 50 ? 'PASS' : 'FAIL';
+    const statusLabel = scoreVal >= passMark ? 'PASS' : 'FAIL';
 
     const bodyHtml = `
       <div class="doc-title"><h2>OFFICIAL MARKED EXAMINATION TRANSCRIPT</h2></div>
@@ -534,7 +635,7 @@ const OnlineExams = () => {
         <div class="meta-item"><strong>Examination Title</strong><span>${escapeHtml(exam.title)}</span></div>
         <div class="meta-item"><strong>Submitted On</strong><span>${escapeHtml(record.submitted_at ? new Date(record.submitted_at).toLocaleString() : 'N/A')}</span></div>
         <div class="meta-item"><strong>Score &amp; Marks</strong><span>${scoreVal.toFixed(1)}% (${correctCount} / ${qs.length})</span></div>
-        <div class="meta-item"><strong>Final Result</strong><span class="${scoreVal >= 50 ? 'badge-pass' : 'badge-fail'}">${statusLabel}</span></div>
+        <div class="meta-item"><strong>Final Result (Pass: ${passMark}%)</strong><span class="${scoreVal >= passMark ? 'badge-pass' : 'badge-fail'}">${statusLabel}</span></div>
       </div>
       <table>
         <thead>
@@ -815,6 +916,65 @@ const OnlineExams = () => {
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold"
                   />
                 </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Pass Mark (%)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    required
+                    value={examPassMark}
+                    onChange={(e) => setExamPassMark(e.target.value)}
+                    placeholder="50"
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Opens At (Optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={examAvailableFrom}
+                    onChange={(e) => setExamAvailableFrom(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold text-xs"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Closes At (Optional)</label>
+                  <input
+                    type="datetime-local"
+                    value={examAvailableUntil}
+                    onChange={(e) => setExamAvailableUntil(e.target.value)}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold text-xs"
+                  />
+                </div>
+              </div>
+
+              {/* Delivery & Integrity Options */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100 cursor-pointer">
+                  <div>
+                    <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Shuffle Question Order</span>
+                    <p className="text-[10px] text-slate-400 font-bold">Randomize question order for each student.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={examShuffle}
+                    onChange={(e) => setExamShuffle(e.target.checked)}
+                    className="w-5 h-5 accent-[#0000FE] rounded"
+                  />
+                </label>
+                <label className="flex items-center justify-between p-4 bg-slate-50 rounded-2xl border border-slate-100 cursor-pointer">
+                  <div>
+                    <span className="text-xs font-black text-slate-700 uppercase tracking-wider">Release Results Immediately</span>
+                    <p className="text-[10px] text-slate-400 font-bold">Uncheck if you want to review written answers first.</p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={examReleaseResults}
+                    onChange={(e) => setExamReleaseResults(e.target.checked)}
+                    className="w-5 h-5 accent-[#0000FE] rounded"
+                  />
+                </label>
               </div>
 
               {/* AI Question Generator */}
@@ -1070,6 +1230,17 @@ const OnlineExams = () => {
               {/* Left Column: Add Student */}
               <div className="space-y-6">
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Add Student to Roster</h3>
+                {(selectedExamForAttendance.course || selectedExamForAttendance.unit) && (
+                  <button
+                    type="button"
+                    disabled={importingStudents}
+                    onClick={handleImportStudents}
+                    className="w-full py-3 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-black rounded-xl text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all disabled:opacity-50"
+                  >
+                    {importingStudents ? <Loader2 size={14} className="animate-spin" /> : <UserPlus size={14} />}
+                    {importingStudents ? 'Importing...' : 'Import Course / Unit Students'}
+                  </button>
+                )}
                 <form onSubmit={handleAddStudent} className="space-y-4">
                   <div className="space-y-2">
                     <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Registration Number or Email</label>
@@ -1154,15 +1325,34 @@ const OnlineExams = () => {
                                 <span className="text-slate-300">-</span>
                               )}
                             </td>
-                            <td className="px-6 py-4 text-right flex items-center justify-end gap-1.5">
+                            <td className="px-6 py-4 text-right flex items-center justify-end gap-1.5 flex-wrap">
                               {record.has_submitted && (
+                                <>
+                                  <button
+                                    onClick={() => handleOpenReviewModal(record)}
+                                    className="px-2.5 py-1.5 bg-amber-50 hover:bg-amber-100 text-amber-700 font-black text-[10px] uppercase tracking-wider rounded-lg inline-flex items-center gap-1 transition-all"
+                                    title="Review & Grade Written Answers"
+                                  >
+                                    <ClipboardCheck size={12} />
+                                    Grade
+                                  </button>
+                                  <button
+                                    onClick={() => handlePrintStudentTranscript(selectedExamForAttendance, record)}
+                                    className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-[10px] uppercase tracking-wider rounded-lg inline-flex items-center gap-1 transition-all"
+                                    title="Print Marked Student Transcript"
+                                  >
+                                    <Printer size={12} />
+                                    Transcript
+                                  </button>
+                                </>
+                              )}
+                              {(record.has_started || record.has_submitted) && (
                                 <button
-                                  onClick={() => handlePrintStudentTranscript(selectedExamForAttendance, record)}
-                                  className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-[10px] uppercase tracking-wider rounded-lg inline-flex items-center gap-1 transition-all"
-                                  title="Print Marked Student Transcript"
+                                  onClick={() => handleResetAttempt(record)}
+                                  className="p-1.5 text-slate-400 hover:text-amber-600 hover:bg-amber-50 rounded-lg transition-all"
+                                  title="Allow Retake / Reset Attempt"
                                 >
-                                  <Printer size={12} />
-                                  Transcript
+                                  <RotateCcw size={14} />
                                 </button>
                               )}
                               <button
@@ -1188,6 +1378,90 @@ const OnlineExams = () => {
                 className="px-6 py-3 bg-slate-50 text-slate-500 font-black rounded-xl hover:bg-slate-100 uppercase tracking-widest text-xs transition-all"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Manual Review & Grading Modal */}
+      {reviewRecord && selectedExamForAttendance && createPortal(
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[110] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-[32px] w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-6 border-b border-slate-100 flex justify-between items-center">
+              <div>
+                <h3 className="text-xl font-black text-slate-800">Review &amp; Grade Submission</h3>
+                <p className="text-xs font-bold text-slate-500 mt-0.5">
+                  {reviewRecord.student_name || reviewRecord.student_reg_no} &bull; {selectedExamForAttendance.title}
+                </p>
+              </div>
+              <button onClick={() => setReviewRecord(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6 space-y-4">
+              {(selectedExamForAttendance.questions || []).map((q, idx) => {
+                const key = String(idx);
+                const answers = reviewRecord.answers || {};
+                const rawAns = answers[key] ?? answers[idx] ?? null;
+                const isText = (q.question_type || 'multiple_choice') === 'text';
+                const yourAns = isText
+                  ? (rawAns !== null && String(rawAns).trim() !== '' ? String(rawAns) : 'Not answered')
+                  : (rawAns !== null && rawAns !== '' ? (q.options?.[parseInt(rawAns, 10)] ?? 'Not answered') : 'Not answered');
+                const expectedAns = isText
+                  ? (q.correct_answer_text || 'N/A')
+                  : (q.options?.[q.correct_option_index] ?? 'N/A');
+                const markedCorrect = Boolean(manualGradesDraft[key]);
+                return (
+                  <div key={idx} className="p-4 rounded-2xl border border-slate-100 bg-slate-50/60 space-y-2">
+                    <div className="flex items-start justify-between gap-4">
+                      <p className="text-xs font-black text-slate-800">
+                        <span className="text-slate-400 mr-1.5">Q{idx + 1}.</span>
+                        {q.question_text}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setManualGradesDraft(prev => ({ ...prev, [key]: !prev[key] }))}
+                        className={`px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider shrink-0 transition-all ${
+                          markedCorrect
+                            ? 'bg-emerald-100 text-emerald-700 border border-emerald-200'
+                            : 'bg-red-100 text-red-700 border border-red-200'
+                        }`}
+                      >
+                        {markedCorrect ? '✓ Marked Correct' : '✗ Marked Wrong'}
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                      <div className="p-2.5 bg-white rounded-xl border border-slate-100">
+                        <span className="block text-[10px] font-black uppercase text-slate-400">Student Answer</span>
+                        <span className="font-bold text-slate-700">{yourAns}</span>
+                      </div>
+                      <div className="p-2.5 bg-white rounded-xl border border-slate-100">
+                        <span className="block text-[10px] font-black uppercase text-slate-400">Expected Answer</span>
+                        <span className="font-bold text-emerald-700">{expectedAns}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="p-6 border-t border-slate-100 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setReviewRecord(null)}
+                className="px-5 py-3 bg-slate-100 text-slate-600 font-black rounded-xl text-xs uppercase tracking-wider"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={savingGrades}
+                onClick={handleSaveManualGrades}
+                className="px-6 py-3 bg-[#0000FE] hover:bg-blue-700 text-white font-black rounded-xl text-xs uppercase tracking-wider flex items-center gap-2 disabled:opacity-50"
+              >
+                {savingGrades ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                Save &amp; Recalculate Score
               </button>
             </div>
           </div>

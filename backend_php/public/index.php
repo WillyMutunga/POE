@@ -422,6 +422,22 @@ switch (true) {
         \App\Controllers\ExamController::myPending();
         break;
 
+    case $uri === '/academic/online-exams/my-history' && $method === 'GET':
+        \App\Controllers\ExamController::myHistory();
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/import-students$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\ExamController::importCourseStudents((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/reset-attempt$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\ExamController::resetAttempt((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/grade-submission$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\ExamController::gradeSubmission((int)$m[1]);
+        break;
+
     case $uri === '/academic/online-exams' && $method === 'GET':
         \App\Controllers\ExamController::listOnlineExams();
         break;
