@@ -72,18 +72,18 @@ const FileViewer = ({ url, onClose, title }) => {
   const absoluteUrl = getAbsoluteUrl(url);
 
   return createPortal(
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-10 animate-in fade-in duration-300">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 md:p-5 animate-in fade-in duration-300">
       <div className="absolute inset-0 bg-slate-900/90 backdrop-blur-md" onClick={onClose}></div>
       
-      <div className="relative w-full max-w-6xl h-full bg-white rounded-[40px] shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-300 border border-white/20">
+      <div className="relative w-full max-w-6xl h-[92vh] max-h-[92vh] bg-white rounded-[28px] md:rounded-[32px] shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-300 border border-white/20">
         {/* Header */}
-        <div className="p-6 border-b border-slate-100 flex items-center justify-between bg-white z-10">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-blue-50 rounded-2xl flex items-center justify-center text-blue-600 shadow-inner">
-              <FileText size={24} />
+        <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between bg-white z-10 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 bg-blue-50 rounded-xl flex items-center justify-center text-blue-600 shadow-inner shrink-0">
+              <FileText size={20} />
             </div>
-            <div>
-              <h3 className="font-black text-slate-800 tracking-tight line-clamp-1">{title || 'Evidence Preview'}</h3>
+            <div className="min-w-0">
+              <h3 className="font-black text-slate-800 tracking-tight line-clamp-1 text-sm md:text-base">{title || 'Evidence Preview'}</h3>
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 bg-green-500 rounded-full"></span>
                 <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Live Document Preview</p>
@@ -91,35 +91,35 @@ const FileViewer = ({ url, onClose, title }) => {
             </div>
           </div>
           
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 shrink-0">
             <a 
               href={absoluteUrl} 
               download
-              className="p-3 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
+              className="p-2.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
               title="Download file"
             >
-              <Download size={20} />
+              <Download size={18} />
             </a>
             <a 
               href={absoluteUrl} 
               target="_blank" 
               rel="noopener noreferrer"
-              className="p-3 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
+              className="p-2.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-all"
               title="Open in new tab"
             >
-              <ExternalLink size={20} />
+              <ExternalLink size={18} />
             </a>
             <button 
               onClick={onClose}
-              className="p-3 bg-slate-100 text-slate-400 hover:bg-red-50 hover:text-red-500 rounded-xl transition-all"
+              className="p-2.5 bg-slate-100 text-slate-400 hover:bg-red-50 hover:text-red-500 rounded-xl transition-all cursor-pointer"
             >
-              <X size={20} />
+              <X size={18} />
             </button>
           </div>
         </div>
 
         {/* Content Container */}
-        <div className="flex-1 bg-slate-900 overflow-hidden flex items-center justify-center relative">
+        <div className="flex-1 min-h-0 bg-slate-900 overflow-hidden flex items-center justify-center relative">
           {/* Subtle grid pattern background */}
           <div className="absolute inset-0 opacity-10 pointer-events-none" style={{ backgroundImage: 'radial-gradient(#ffffff 1px, transparent 1px)', backgroundSize: '20px 20px' }}></div>
           
@@ -151,9 +151,9 @@ const FileViewer = ({ url, onClose, title }) => {
               </div>
             </div>
           ) : isImage ? (
-            <div className="w-full h-full flex items-center justify-center relative">
+            <div className="w-full h-full min-h-0 flex items-center justify-center relative">
               <div 
-                className="w-full h-full p-4 md:p-8 flex items-center justify-center overflow-hidden"
+                className="w-full h-full min-h-0 p-3 md:p-5 flex items-center justify-center overflow-hidden"
                 onMouseDown={handleMouseDown}
                 onMouseMove={handleMouseMove}
                 onMouseUp={handleMouseUp}
@@ -164,7 +164,7 @@ const FileViewer = ({ url, onClose, title }) => {
                   src={absoluteUrl} 
                   alt="Evidence" 
                   onError={() => setMediaError(true)}
-                  className="max-w-full max-h-full object-contain rounded-xl shadow-2xl select-none pointer-events-none" 
+                  className="max-w-full max-h-full w-auto h-auto object-contain rounded-xl shadow-2xl select-none pointer-events-none" 
                   style={{
                     transform: `translate(${position.x}px, ${position.y}px) scale(${zoom})`,
                     transition: isDragging ? 'none' : 'transform 0.2s cubic-bezier(0.16, 1, 0.3, 1)'
@@ -210,13 +210,13 @@ const FileViewer = ({ url, onClose, title }) => {
               />
             </div>
           ) : isVideo ? (
-            <div className="w-full h-full p-4 md:p-8 flex items-center justify-center bg-black relative z-10">
+            <div className="w-full h-full min-h-0 p-3 md:p-5 flex items-center justify-center bg-black relative z-10">
               <video 
                 src={absoluteUrl} 
                 controls 
                 autoPlay 
                 onError={() => setMediaError(true)}
-                className="max-w-full max-h-full rounded-xl shadow-2xl"
+                className="max-w-full max-h-full w-auto h-auto rounded-xl shadow-2xl"
               >
                 Your browser does not support the video tag.
               </video>
@@ -256,7 +256,7 @@ const FileViewer = ({ url, onClose, title }) => {
         </div>
 
         {/* Footer info */}
-        <div className="p-4 bg-slate-50 border-t border-slate-100 text-center">
+        <div className="py-2.5 px-4 bg-slate-50 border-t border-slate-100 text-center shrink-0">
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">POE Management System • Secure Evidence Viewer</p>
         </div>
       </div>
