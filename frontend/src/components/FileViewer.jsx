@@ -19,7 +19,7 @@ const getEmbedVideoUrl = (rawUrl) => {
   // YouTube (watch?v=, youtu.be/, shorts/, embed/)
   const ytMatch = rawUrl.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
   if (ytMatch) {
-    return `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`;
+    return `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`;
   }
 
   // Google Drive (/file/d/ID/ or ?id=ID)
@@ -31,7 +31,7 @@ const getEmbedVideoUrl = (rawUrl) => {
   // Vimeo (vimeo.com/ID)
   const vmMatch = rawUrl.match(/vimeo\.com\/(?:video\/)?(\d+)/);
   if (vmMatch) {
-    return `https://player.vimeo.com/video/${vmMatch[1]}?autoplay=1`;
+    return `https://player.vimeo.com/video/${vmMatch[1]}`;
   }
 
   return null;
@@ -288,15 +288,28 @@ const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
               />
             </div>
           ) : embedVideoUrl ? (
-            <div className="w-full h-full min-h-0 p-2 md:p-5 flex flex-col items-center justify-center relative z-10 bg-black">
+            <div className="w-full h-full min-h-0 p-2 md:p-5 flex flex-col items-center justify-center relative z-10 bg-black gap-3">
               <iframe
                 key={embedVideoUrl}
                 src={embedVideoUrl}
                 title={activeTitle || 'Video Preview'}
-                className="w-full h-full rounded-2xl border-0 shadow-2xl bg-black"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                className="w-full flex-1 min-h-0 rounded-2xl border-0 shadow-2xl bg-black"
+                referrerPolicy="strict-origin-when-cross-origin"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 allowFullScreen
               />
+              <div className="flex items-center justify-between w-full px-2 text-xs text-slate-400 shrink-0">
+                <span>If the video owner disabled embedding, open it directly:</span>
+                <a
+                  href={absoluteUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-white/10 hover:bg-[#0000FE] text-white font-bold rounded-lg transition-all"
+                >
+                  <ExternalLink size={14} />
+                  Open Video Link
+                </a>
+              </div>
             </div>
           ) : isVideo ? (
             <div className="w-full h-full min-h-0 p-3 md:p-5 flex items-center justify-center bg-black relative z-10">
