@@ -720,7 +720,7 @@ const OnlineExams = () => {
       )}
 
       {/* Attendance & Results Modal */}
-      {showAttendanceModal && selectedExamForAttendance && (
+      {showAttendanceModal && selectedExamForAttendance && createPortal(
         <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-[32px] w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-8 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10">
@@ -739,13 +739,13 @@ const OnlineExams = () => {
                 <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider">Add Student to Roster</h3>
                 <form onSubmit={handleAddStudent} className="space-y-4">
                   <div className="space-y-2">
-                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Student Reg Number</label>
+                    <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Registration Number or Email</label>
                     <input
                       type="text"
                       required
                       value={newRegNo}
                       onChange={(e) => setNewRegNo(e.target.value)}
-                      placeholder="e.g. STU/001/2024"
+                      placeholder="e.g. STU/001/2024 or student@example.com"
                       className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold"
                     />
                   </div>
@@ -762,8 +762,8 @@ const OnlineExams = () => {
                     <HelpCircle size={14} /> How it works
                   </h4>
                   <p className="text-[10px] text-blue-600 leading-relaxed font-medium">
-                    When you add a student's registration number to the attendance list, a notification triggers in their system bell bar.
-                    The next time they log in, they will be prompted to start the online exam immediately.
+                    Enter a student's registration number or email address (or separate multiple with commas).
+                    As soon as the exam is active, it will appear immediately on that user's dashboard so they can start the exam.
                   </p>
                 </div>
               </div>
@@ -848,7 +848,8 @@ const OnlineExams = () => {
               </button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

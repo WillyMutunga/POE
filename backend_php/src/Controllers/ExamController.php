@@ -110,29 +110,37 @@ class ExamController {
         self::ensureExamSchema($db);
         $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
 
-        $uStmt = $db->prepare('SELECT u.course_id, u.registration_number, u.username, c.name as course_name 
+        $uStmt = $db->prepare('SELECT u.course_id, u.registration_number, u.username, u.email, c.name as course_name 
                                FROM users_user u 
                                LEFT JOIN academic_course c ON u.course_id = c.id 
                                WHERE u.id = ? LIMIT 1');
         $uStmt->execute([$uid]);
         $uRow = $uStmt->fetch() ?: [];
         $courseId = !empty($uRow['course_id']) ? (int)$uRow['course_id'] : 0;
-        $regNo = $uRow['registration_number'] ?: ($uRow['username'] ?? '');
-        $username = $uRow['username'] ?? '';
+        $regNo = trim((string)($uRow['registration_number'] ?? ''));
+        $username = trim((string)($uRow['username'] ?? ''));
+        $email = trim((string)($uRow['email'] ?? ''));
 
-        $sql = 'SELECT DISTINCT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.duration_minutes, e.is_active, e.created_at
+        $identifiers = array_values(array_unique(array_filter([$regNo, $username, $email], fn($v) => $v !== '')));
+        if (empty($identifiers)) {
+            $identifiers = ['__none__'];
+        }
+        $placeholders = implode(',', array_fill(0, count($identifiers), 'LOWER(?)'));
+
+        $sql = "SELECT DISTINCT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.duration_minutes, e.is_active, e.created_at
                 FROM academic_onlineexam e
                 LEFT JOIN academic_course c ON e.course_id = c.id
                 WHERE e.is_active = 1
                   AND (
                     e.course_id = ?
                     OR e.course_id IN (SELECT course_id FROM academic_shortcourse_enrollment WHERE student_id = ?)
-                    OR e.id IN (SELECT exam_id FROM academic_onlineexamattendance WHERE student_reg_no = ? OR student_reg_no = ?)
+                    OR e.id IN (SELECT exam_id FROM academic_onlineexamattendance WHERE LOWER(student_reg_no) IN ({$placeholders}))
                   )
-                  AND e.id NOT IN (SELECT exam_id FROM academic_onlineexamattendance WHERE (student_reg_no = ? OR student_reg_no = ?) AND has_submitted = 1)
-                ORDER BY e.id DESC';
+                  AND e.id NOT IN (SELECT exam_id FROM academic_onlineexamattendance WHERE LOWER(student_reg_no) IN ({$placeholders}) AND has_submitted = 1)
+                ORDER BY e.id DESC";
+        $params = array_merge([$courseId, $uid], $identifiers, $identifiers);
         $stmt = $db->prepare($sql);
-        $stmt->execute([$courseId, $uid, $regNo, $username, $regNo, $username]);
+        $stmt->execute($params);
         $rows = $stmt->fetchAll() ?: [];
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
@@ -193,12 +201,33 @@ class ExamController {
         }
 
         $score = $totalQuestions > 0 ? round(($correctCount / $totalQuestions) * 100, 2) : 0;
-        $regNo = $user['username']; // or student registration_number
 
-        $attStmt = $db->prepare('REPLACE INTO academic_onlineexamattendance 
-            (exam_id, student_reg_no, has_started, started_at, has_submitted, submitted_at, score, answers)
-            VALUES (?, ?, 1, NOW(), 1, NOW(), ?, ?)');
-        $attStmt->execute([$id, $regNo, $score, json_encode($answers)]);
+        $uStmt = $db->prepare('SELECT registration_number, username, email FROM users_user WHERE id = ? LIMIT 1');
+        $uStmt->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
+        $uRow = $uStmt->fetch() ?: [];
+        $regNo = trim((string)($uRow['registration_number'] ?? '')) ?: (trim((string)($uRow['email'] ?? '')) ?: ($user['username'] ?? ''));
+        $identifiers = array_values(array_unique(array_filter([
+            trim((string)($uRow['registration_number'] ?? '')),
+            trim((string)($uRow['username'] ?? '')),
+            trim((string)($uRow['email'] ?? '')),
+            trim((string)($user['username'] ?? '')),
+        ], fn($v) => $v !== '')));
+
+        $existingAtt = null;
+        if (!empty($identifiers)) {
+            $ph = implode(',', array_fill(0, count($identifiers), 'LOWER(?)'));
+            $chk = $db->prepare("SELECT id FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(student_reg_no) IN ({$ph}) LIMIT 1");
+            $chk->execute(array_merge([$id], $identifiers));
+            $existingAtt = $chk->fetch();
+        }
+
+        if ($existingAtt) {
+            $db->prepare('UPDATE academic_onlineexamattendance SET has_started = 1, has_submitted = 1, submitted_at = NOW(), score = ?, answers = ? WHERE id = ?')
+               ->execute([$score, json_encode($answers), $existingAtt['id']]);
+        } else {
+            $db->prepare('INSERT INTO academic_onlineexamattendance (exam_id, student_reg_no, has_started, started_at, has_submitted, submitted_at, score, answers) VALUES (?, ?, 1, NOW(), 1, NOW(), ?, ?)')
+               ->execute([$id, $regNo, $score, json_encode($answers)]);
+        }
 
         echo json_encode([
             'status' => 'success',
@@ -316,9 +345,9 @@ class ExamController {
         }
 
         $db = Database::getConnection();
-        $stmt = $db->prepare('SELECT a.*, u.first_name, u.last_name, u.username
+        $stmt = $db->prepare('SELECT a.*, u.first_name, u.last_name, u.username, u.email
                               FROM academic_onlineexamattendance a
-                              LEFT JOIN users_user u ON (u.registration_number = a.student_reg_no OR u.username = a.student_reg_no)
+                              LEFT JOIN users_user u ON (LOWER(u.registration_number) = LOWER(a.student_reg_no) OR LOWER(u.username) = LOWER(a.student_reg_no) OR LOWER(u.email) = LOWER(a.student_reg_no))
                               WHERE a.exam_id = ? ORDER BY a.id DESC');
         $stmt->execute([$id]);
         $rows = $stmt->fetchAll() ?: [];
@@ -343,18 +372,48 @@ class ExamController {
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
-        $regNos = $input['registration_numbers'] ?? [];
+        $rawList = $input['registration_numbers'] ?? [];
         if (!empty($input['student_reg_no'])) {
-            $regNos[] = $input['student_reg_no'];
+            $rawList[] = $input['student_reg_no'];
         }
-        foreach ($regNos as $regNo) {
-            $regNo = trim((string)$regNo);
-            if (!$regNo) continue;
-            $chk = $db->prepare('SELECT id FROM academic_onlineexamattendance WHERE exam_id = ? AND student_reg_no = ? LIMIT 1');
-            $chk->execute([$id, $regNo]);
+        if (!empty($input['email'])) {
+            $rawList[] = $input['email'];
+        }
+        if (!empty($input['identifier'])) {
+            $rawList[] = $input['identifier'];
+        }
+
+        $regNos = [];
+        foreach ($rawList as $item) {
+            foreach (preg_split('/[\s,;]+/', trim((string)$item)) as $part) {
+                if ($part !== '') $regNos[] = $part;
+            }
+        }
+
+        foreach ($regNos as $ident) {
+            // Resolve by registration number, email, or username if user exists
+            $uStmt = $db->prepare('SELECT registration_number, email, username FROM users_user WHERE LOWER(registration_number) = LOWER(?) OR LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?) LIMIT 1');
+            $uStmt->execute([$ident, $ident, $ident]);
+            $uRow = $uStmt->fetch();
+
+            $storeVal = $ident;
+            $checkVals = [$ident];
+            if ($uRow) {
+                $storeVal = trim((string)($uRow['registration_number'] ?? '')) ?: (trim((string)($uRow['email'] ?? '')) ?: trim((string)($uRow['username'] ?? $ident)));
+                $checkVals = array_values(array_unique(array_filter([
+                    $ident,
+                    trim((string)($uRow['registration_number'] ?? '')),
+                    trim((string)($uRow['email'] ?? '')),
+                    trim((string)($uRow['username'] ?? '')),
+                ], fn($v) => $v !== '')));
+            }
+
+            $ph = implode(',', array_fill(0, count($checkVals), 'LOWER(?)'));
+            $chk = $db->prepare("SELECT id FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(student_reg_no) IN ({$ph}) LIMIT 1");
+            $chk->execute(array_merge([$id], $checkVals));
             if (!$chk->fetch()) {
                 $db->prepare('INSERT INTO academic_onlineexamattendance (exam_id, student_reg_no, has_started, has_submitted, answers) VALUES (?, ?, 0, 0, "[]")')
-                   ->execute([$id, $regNo]);
+                   ->execute([$id, $storeVal]);
             }
         }
 
@@ -394,14 +453,24 @@ class ExamController {
         }
 
         $db = Database::getConnection();
-        $uStmt = $db->prepare('SELECT registration_number, username FROM users_user WHERE id = ? LIMIT 1');
-        $uStmt->execute([(int)($user['user_id'] ?? 0)]);
-        $uRow = $uStmt->fetch();
-        $regNo = $uRow['registration_number'] ?: ($uRow['username'] ?? $user['username']);
+        $uStmt = $db->prepare('SELECT registration_number, username, email FROM users_user WHERE id = ? LIMIT 1');
+        $uStmt->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
+        $uRow = $uStmt->fetch() ?: [];
+        $regNo = trim((string)($uRow['registration_number'] ?? '')) ?: (trim((string)($uRow['email'] ?? '')) ?: ($uRow['username'] ?? ($user['username'] ?? '')));
+        $identifiers = array_values(array_unique(array_filter([
+            trim((string)($uRow['registration_number'] ?? '')),
+            trim((string)($uRow['username'] ?? '')),
+            trim((string)($uRow['email'] ?? '')),
+            trim((string)($user['username'] ?? '')),
+        ], fn($v) => $v !== '')));
 
-        $chk = $db->prepare('SELECT id, has_started, started_at, has_submitted FROM academic_onlineexamattendance WHERE exam_id = ? AND (student_reg_no = ? OR student_reg_no = ?) LIMIT 1');
-        $chk->execute([$id, $regNo, $user['username']]);
-        $att = $chk->fetch();
+        $att = null;
+        if (!empty($identifiers)) {
+            $ph = implode(',', array_fill(0, count($identifiers), 'LOWER(?)'));
+            $chk = $db->prepare("SELECT id, has_started, started_at, has_submitted FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(student_reg_no) IN ({$ph}) LIMIT 1");
+            $chk->execute(array_merge([$id], $identifiers));
+            $att = $chk->fetch();
+        }
 
         if ($att) {
             if (!$att['has_started']) {
