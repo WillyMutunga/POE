@@ -13,6 +13,30 @@ const getAbsoluteUrl = (fileUrl) => {
   return `${host}${cleanPath}`;
 };
 
+const getEmbedVideoUrl = (rawUrl) => {
+  if (!rawUrl || !(rawUrl.startsWith('http://') || rawUrl.startsWith('https://'))) return null;
+
+  // YouTube (watch?v=, youtu.be/, shorts/, embed/)
+  const ytMatch = rawUrl.match(/(?:youtube\.com\/(?:watch\?v=|shorts\/|embed\/)|youtu\.be\/)([a-zA-Z0-9_-]{6,})/);
+  if (ytMatch) {
+    return `https://www.youtube.com/embed/${ytMatch[1]}?autoplay=1&rel=0`;
+  }
+
+  // Google Drive (/file/d/ID/ or ?id=ID)
+  const gdMatch = rawUrl.match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([a-zA-Z0-9_-]+)/);
+  if (gdMatch) {
+    return `https://drive.google.com/file/d/${gdMatch[1]}/preview`;
+  }
+
+  // Vimeo (vimeo.com/ID)
+  const vmMatch = rawUrl.match(/vimeo\.com\/(?:video\/)?(\d+)/);
+  if (vmMatch) {
+    return `https://player.vimeo.com/video/${vmMatch[1]}?autoplay=1`;
+  }
+
+  return null;
+};
+
 const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
   const [activeIndex, setActiveIndex] = useState(initialIndex);
   const [zoom, setZoom] = useState(1);
@@ -90,11 +114,13 @@ const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
   };
 
   const cleanUrl = (activeUrl || '').split('?')[0].split('#')[0];
-  const isImage = cleanUrl.match(/\.(jpeg|jpg|gif|png|webp|jfif|pjpeg|pjp|svg)$/i);
-  const isPdf = cleanUrl.match(/\.pdf$/i);
-  const isVideo = cleanUrl.match(/\.(mp4|webm|ogg|mov|m4v|mkv|3gp)$/i);
-  const isAudio = cleanUrl.match(/\.(mp3|wav|m4a|aac)$/i);
-  const isOffice = cleanUrl.match(/\.(docx?|xlsx?|pptx?)$/i);
+  const embedVideoUrl = getEmbedVideoUrl(activeUrl);
+  const isImage = !embedVideoUrl && cleanUrl.match(/\.(jpeg|jpg|gif|png|webp|jfif|pjpeg|pjp|svg)$/i);
+  const isPdf = !embedVideoUrl && cleanUrl.match(/\.pdf$/i);
+  const isVideo = !embedVideoUrl && cleanUrl.match(/\.(mp4|webm|ogg|mov|m4v|mkv|3gp)$/i);
+  const isAudio = !embedVideoUrl && cleanUrl.match(/\.(mp3|wav|m4a|aac)$/i);
+  const isOffice = !embedVideoUrl && cleanUrl.match(/\.(docx?|xlsx?|pptx?)$/i);
+  const isExternalLink = !embedVideoUrl && !isImage && !isPdf && !isVideo && !isAudio && !isOffice && /^https?:\/\//i.test(activeUrl);
 
   const absoluteUrl = getAbsoluteUrl(activeUrl);
 
@@ -261,6 +287,17 @@ const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
                 className="w-full h-full rounded-2xl border-0 shadow-2xl bg-white"
               />
             </div>
+          ) : embedVideoUrl ? (
+            <div className="w-full h-full min-h-0 p-2 md:p-5 flex flex-col items-center justify-center relative z-10 bg-black">
+              <iframe
+                key={embedVideoUrl}
+                src={embedVideoUrl}
+                title={activeTitle || 'Video Preview'}
+                className="w-full h-full rounded-2xl border-0 shadow-2xl bg-black"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                allowFullScreen
+              />
+            </div>
           ) : isVideo ? (
             <div className="w-full h-full min-h-0 p-3 md:p-5 flex items-center justify-center bg-black relative z-10">
               <video 
@@ -288,8 +325,18 @@ const FileViewer = ({ url, onClose, title, items = [], initialIndex = 0 }) => {
             <div className="w-full h-full p-2 md:p-6 flex flex-col items-center justify-center relative z-10">
               <iframe
                 src={`https://docs.google.com/viewer?url=${encodeURIComponent(absoluteUrl)}&embedded=true`}
-                title={title || "Office Document"}
+                title={activeTitle || "Office Document"}
                 className="w-full h-full rounded-2xl border-0 shadow-2xl bg-white"
+              />
+            </div>
+          ) : isExternalLink ? (
+            <div className="w-full h-full min-h-0 p-2 md:p-5 flex flex-col items-center justify-center relative z-10">
+              <iframe
+                key={absoluteUrl}
+                src={absoluteUrl}
+                title={activeTitle || "External Video / Link"}
+                className="w-full h-full rounded-2xl border-0 shadow-2xl bg-white"
+                allowFullScreen
               />
             </div>
           ) : (

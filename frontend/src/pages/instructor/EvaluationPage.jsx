@@ -222,7 +222,7 @@ const EvaluationPage = () => {
                 <div key={item.id} className="p-6 bg-white rounded-3xl border border-slate-100 shadow-sm flex items-center justify-between group hover:border-primary-100 transition-all">
                   <div className="flex items-center gap-4 flex-1">
                     <div className="w-12 h-12 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 group-hover:text-primary-600 transition-colors">
-                      {item.file.match(/\.(mp4|webm|ogg|mov)$/i) ? <Video size={24} /> : <FileText size={24} />}
+                      {item.file.match(/\.(mp4|webm|ogg|mov|m4v|mkv|3gp)$/i) || item.file.match(/(youtube\.com|youtu\.be|vimeo\.com|drive\.google\.com)/i) ? <Video size={24} /> : <FileText size={24} />}
                     </div>
                     <div className="flex-1">
                       <p className="font-bold text-slate-800 line-clamp-1">{item.description}</p>

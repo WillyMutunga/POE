@@ -267,20 +267,32 @@ class PoeController {
             return;
         }
 
-        $portfolioId = $_POST['portfolio'] ?? null;
-        $description = $_POST['description'] ?? '';
-        $order = isset($_POST['order']) ? (int)$_POST['order'] : 0;
+        $body = App::body();
+        $portfolioId = $_POST['portfolio'] ?? $body['portfolio'] ?? null;
+        $description = $_POST['description'] ?? $body['description'] ?? '';
+        $order = isset($_POST['order']) ? (int)$_POST['order'] : (int)($body['order'] ?? 0);
+        $videoUrl = trim($_POST['video_url'] ?? $body['video_url'] ?? $_POST['file_url'] ?? $body['file_url'] ?? '');
 
-        if (!$portfolioId || !isset($_FILES['file'])) {
+        if (!$portfolioId || (!isset($_FILES['file']) && $videoUrl === '')) {
             http_response_code(400);
-            echo json_encode(['detail' => 'Portfolio ID and file are required.']);
+            echo json_encode(['detail' => 'Portfolio ID and either a file or a video link are required.']);
             return;
         }
 
-        $file = $_FILES['file'];
-        $relativeUrl = App::saveUpload($file, 'evidence');
-        $savedPath = App::uploadDir() . '/' . $relativeUrl;
-        $fileHash = is_file($savedPath) ? hash_file('sha256', $savedPath) : hash('sha256', $relativeUrl . microtime(true));
+        if ($videoUrl !== '' && !isset($_FILES['file'])) {
+            if (!filter_var($videoUrl, FILTER_VALIDATE_URL) || !preg_match('#^https?://#i', $videoUrl)) {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Please enter a valid http:// or https:// video URL.']);
+                return;
+            }
+            $relativeUrl = $videoUrl;
+            $fileHash = hash('sha256', $videoUrl);
+        } else {
+            $file = $_FILES['file'];
+            $relativeUrl = App::saveUpload($file, 'evidence');
+            $savedPath = App::uploadDir() . '/' . $relativeUrl;
+            $fileHash = is_file($savedPath) ? hash_file('sha256', $savedPath) : hash('sha256', $relativeUrl . microtime(true));
+        }
 
         $db = Database::getConnection();
         

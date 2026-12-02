@@ -17,7 +17,8 @@ import {
   Video,
   Edit,
   ArrowUp,
-  ArrowDown
+  ArrowDown,
+  Link2
 } from 'lucide-react';
 import FileViewer from '../../components/FileViewer';
 import DiscussionThread from '../../components/DiscussionThread';
@@ -44,6 +45,10 @@ const PortfolioDetail = () => {
   const [stagedFiles, setStagedFiles] = useState([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(null); // { current, total, percent, fileName }
+  const [showVideoLinkModal, setShowVideoLinkModal] = useState(false);
+  const [videoLinkTitle, setVideoLinkTitle] = useState('');
+  const [videoLinkUrl, setVideoLinkUrl] = useState('');
+  const [savingVideoLink, setSavingVideoLink] = useState(false);
 
   const handleVerifySubmit = async () => {
     if (!verifyStatus) return;
@@ -188,6 +193,34 @@ const PortfolioDetail = () => {
     } finally {
       setUploading(false);
       setUploadProgress(null);
+    }
+  };
+
+  const handleAddVideoLink = async (e) => {
+    e.preventDefault();
+    const url = videoLinkUrl.trim();
+    if (!url || !/^https?:\/\//i.test(url)) {
+      alert('Please enter a valid video link starting with http:// or https://');
+      return;
+    }
+    setSavingVideoLink(true);
+    const maxOrder = currentEvidence.reduce((max, item) => Math.max(max, item.order || 0), 0);
+    try {
+      await api.post('/poe/evidence/', {
+        portfolio: id,
+        description: videoLinkTitle.trim() || 'Video Evidence',
+        video_url: url,
+        order: maxOrder + 1
+      });
+      setShowVideoLinkModal(false);
+      setVideoLinkTitle('');
+      setVideoLinkUrl('');
+      fetchPortfolio();
+    } catch (error) {
+      console.error('Failed to add video link:', error);
+      alert(error.response?.data?.detail || 'Failed to save video link. Please try again.');
+    } finally {
+      setSavingVideoLink(false);
     }
   };
 
@@ -361,14 +394,24 @@ const PortfolioDetail = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Evidence List */}
         <div className="lg:col-span-2 space-y-6">
-          <div className="flex justify-between items-center">
+          <div className="flex flex-wrap justify-between items-center gap-3">
             <h2 className="text-xl font-bold text-slate-800">Collected Evidence</h2>
             {canEdit && (
-              <label className="flex items-center gap-2 px-6 py-3 bg-white border-2 border-dashed border-slate-200 text-slate-600 rounded-2xl cursor-pointer hover:border-primary-500 hover:text-primary-600 transition-all font-bold">
-                <Plus size={20} />
-                Add Evidence
-                <input type="file" className="hidden" multiple onChange={handleFilesSelected} />
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <label className="flex items-center gap-2 px-5 py-3 bg-white border-2 border-dashed border-slate-200 text-slate-600 rounded-2xl cursor-pointer hover:border-primary-500 hover:text-primary-600 transition-all font-bold text-sm">
+                  <Plus size={18} />
+                  Upload File / Video
+                  <input type="file" className="hidden" multiple onChange={handleFilesSelected} />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowVideoLinkModal(true)}
+                  className="flex items-center gap-2 px-5 py-3 bg-blue-50 border border-blue-200 text-[#0000FE] rounded-2xl hover:bg-[#0000FE] hover:text-white transition-all font-bold text-sm cursor-pointer"
+                >
+                  <Link2 size={18} />
+                  Add Video Link
+                </button>
+              </div>
             )}
           </div>
 
@@ -390,7 +433,7 @@ const PortfolioDetail = () => {
                   <div className="flex items-center justify-between group">
                     <div className="flex items-center gap-4">
                       <div className="w-12 h-12 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 group-hover:text-primary-600 transition-colors">
-                        {item.file.match(/\.(mp4|webm|ogg|mov)$/i) ? <Video size={24} /> : <FileText size={24} />}
+                        {item.file.match(/\.(mp4|webm|ogg|mov|m4v|mkv|3gp)$/i) || item.file.match(/(youtube\.com|youtu\.be|vimeo\.com|drive\.google\.com)/i) ? <Video size={24} /> : <FileText size={24} />}
                       </div>
                       <div>
                         <p className="font-bold text-slate-800 line-clamp-1">{item.description}</p>
@@ -969,6 +1012,67 @@ const PortfolioDetail = () => {
                 </button>
               </div>
             </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {showVideoLinkModal && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-[32px] w-full max-w-lg shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200 border border-slate-100">
+            <div className="px-8 py-6 border-b border-slate-100 flex justify-between items-center bg-white">
+              <div>
+                <h2 className="text-2xl font-black text-slate-800 tracking-tight">Add Video Link</h2>
+                <p className="text-slate-500 font-medium text-xs mt-0.5">Paste a YouTube, Google Drive, Vimeo, or direct MP4 link.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowVideoLinkModal(false)}
+                className="text-slate-400 hover:text-slate-600 font-black text-sm cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+            <form onSubmit={handleAddVideoLink} className="p-8 space-y-5">
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Video Title / Description</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Practical Demonstration Video"
+                  value={videoLinkTitle}
+                  onChange={(e) => setVideoLinkTitle(e.target.value)}
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm outline-none focus:ring-2 focus:ring-[#0000FE]/20"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Video URL</label>
+                <input
+                  type="url"
+                  required
+                  placeholder="https://youtu.be/... or https://drive.google.com/..."
+                  value={videoLinkUrl}
+                  onChange={(e) => setVideoLinkUrl(e.target.value)}
+                  className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl font-bold text-sm outline-none focus:ring-2 focus:ring-[#0000FE]/20"
+                />
+              </div>
+              <div className="flex gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowVideoLinkModal(false)}
+                  className="flex-1 px-6 py-4 bg-slate-50 text-slate-500 font-black rounded-2xl hover:bg-slate-100 text-xs cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingVideoLink}
+                  className="flex-1 px-6 py-4 bg-[#0000FE] text-white font-black rounded-2xl shadow-lg hover:bg-blue-700 disabled:opacity-50 text-xs cursor-pointer"
+                >
+                  {savingVideoLink ? 'Saving...' : 'Save Video Link'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>,
         document.body
