@@ -43,6 +43,7 @@ const PortfolioDetail = () => {
   const [deleting, setDeleting] = useState(false);
   const [stagedFiles, setStagedFiles] = useState([]);
   const [showUploadModal, setShowUploadModal] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(null); // { current, total, percent, fileName }
 
   const handleVerifySubmit = async () => {
     if (!verifyStatus) return;
@@ -97,13 +98,25 @@ const PortfolioDetail = () => {
     }
   };
 
+  const CHUNK_SIZE = 20 * 1024 * 1024; // 20MB chunks
+  const MAX_FILE_SIZE = 1024 * 1024 * 1024; // 1GB limit
+
   const handleFilesSelected = (e) => {
-    const selectedFiles = Array.from(e.target.files).map((file) => ({
+    const rawFiles = Array.from(e.target.files);
+    const oversized = rawFiles.filter(f => f.size > MAX_FILE_SIZE);
+    if (oversized.length > 0) {
+      alert(`Some files exceed the 1GB maximum size limit: ${oversized.map(f => f.name).join(', ')}`);
+    }
+    const validFiles = rawFiles.filter(f => f.size <= MAX_FILE_SIZE);
+    const selectedFiles = validFiles.map((file) => ({
       file,
       name: file.name.replace(/\.[^/.]+$/, ""), // default: filename without extension
       tempId: Math.random().toString(36).substring(7)
     }));
-    if (selectedFiles.length === 0) return;
+    if (selectedFiles.length === 0) {
+      e.target.value = null;
+      return;
+    }
     setStagedFiles(prev => (showUploadModal ? [...prev, ...selectedFiles] : selectedFiles));
     setShowUploadModal(true);
     e.target.value = null; // reset file input
@@ -112,18 +125,60 @@ const PortfolioDetail = () => {
   const handleUploadStaged = async () => {
     setUploading(true);
     const maxOrder = currentEvidence.reduce((max, item) => Math.max(max, item.order || 0), 0);
+    const totalFiles = stagedFiles.length;
     try {
-      const uploadPromises = stagedFiles.map((staged, index) => {
-        const formData = new FormData();
-        formData.append('file', staged.file);
-        formData.append('portfolio', id);
-        formData.append('description', staged.name.trim() || staged.file.name);
-        formData.append('order', maxOrder + index + 1);
-        return api.post('/poe/evidence/', formData, {
-          headers: { 'Content-Type': 'multipart/form-data' }
-        });
-      });
-      await Promise.all(uploadPromises);
+      for (let index = 0; index < totalFiles; index++) {
+        const staged = stagedFiles[index];
+        const file = staged.file;
+        const description = staged.name.trim() || file.name;
+        const order = maxOrder + index + 1;
+
+        setUploadProgress({ current: index + 1, total: totalFiles, percent: 0, fileName: description });
+
+        if (file.size <= CHUNK_SIZE) {
+          const formData = new FormData();
+          formData.append('file', file);
+          formData.append('portfolio', id);
+          formData.append('description', description);
+          formData.append('order', order);
+          await api.post('/poe/evidence/', formData, {
+            headers: { 'Content-Type': 'multipart/form-data' },
+            onUploadProgress: (evt) => {
+              if (evt.total) {
+                const pct = Math.min(100, Math.round((evt.loaded / evt.total) * 100));
+                setUploadProgress({ current: index + 1, total: totalFiles, percent: pct, fileName: description });
+              }
+            }
+          });
+        } else {
+          const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+          const uploadId = `${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+          for (let chunkIndex = 0; chunkIndex < totalChunks; chunkIndex++) {
+            const start = chunkIndex * CHUNK_SIZE;
+            const end = Math.min(start + CHUNK_SIZE, file.size);
+            const chunkBlob = file.slice(start, end);
+
+            const formData = new FormData();
+            formData.append('chunk', chunkBlob, file.name);
+            formData.append('upload_id', uploadId);
+            formData.append('chunk_index', chunkIndex);
+            formData.append('total_chunks', totalChunks);
+            formData.append('filename', file.name);
+            formData.append('portfolio', id);
+            formData.append('description', description);
+            formData.append('order', order);
+
+            await api.post('/poe/evidence/chunk/', formData, {
+              headers: { 'Content-Type': 'multipart/form-data' },
+              onUploadProgress: (evt) => {
+                const uploadedSoFar = start + (evt.loaded || 0);
+                const pct = Math.min(100, Math.round((uploadedSoFar / file.size) * 100));
+                setUploadProgress({ current: index + 1, total: totalFiles, percent: pct, fileName: description });
+              }
+            });
+          }
+        }
+      }
       setShowUploadModal(false);
       setStagedFiles([]);
       fetchPortfolio();
@@ -132,6 +187,7 @@ const PortfolioDetail = () => {
       alert(error.response?.data?.detail || 'Failed to upload evidence. Please try again.');
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -867,6 +923,24 @@ const PortfolioDetail = () => {
                   })}
                 </div>
               </div>
+
+              {/* Upload Progress Bar */}
+              {uploading && uploadProgress && (
+                <div className="px-6 md:px-8 py-4 bg-blue-50/80 border-t border-blue-100 space-y-2 shrink-0">
+                  <div className="flex justify-between items-center text-xs font-black text-[#0000FE]">
+                    <span className="truncate pr-2">
+                      Uploading ({uploadProgress.current}/{uploadProgress.total}): {uploadProgress.fileName}
+                    </span>
+                    <span className="shrink-0">{uploadProgress.percent}%</span>
+                  </div>
+                  <div className="w-full h-2.5 bg-blue-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-[#0000FE] transition-all duration-200 rounded-full"
+                      style={{ width: `${uploadProgress.percent}%` }}
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Action Buttons */}
               <div className="p-6 md:p-8 border-t border-slate-100 bg-slate-50/70 flex flex-wrap gap-3 sticky bottom-0 z-10 shrink-0">

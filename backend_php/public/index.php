@@ -372,6 +372,10 @@ switch (true) {
         \App\Controllers\PoeController::createEvidence();
         break;
 
+    case $uri === '/poe/evidence/chunk' && $method === 'POST':
+        \App\Controllers\PoeController::uploadEvidenceChunk();
+        break;
+
     case preg_match('#^/poe/evidence/(\d+)$#', $uri, $m) && $method === 'PATCH':
         \App\Controllers\PoeController::updateEvidence((int)$m[1]);
         break;

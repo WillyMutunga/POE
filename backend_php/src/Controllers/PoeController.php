@@ -307,6 +307,113 @@ class PoeController {
         ]);
     }
 
+    public static function uploadEvidenceChunk(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        if (empty($_POST) && empty($_FILES) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
+            http_response_code(413);
+            echo json_encode(['detail' => 'Chunk exceeds server POST limit.']);
+            return;
+        }
+
+        $portfolioId = (int)($_POST['portfolio'] ?? 0);
+        $uploadId = preg_replace('/[^a-zA-Z0-9_-]/', '', $_POST['upload_id'] ?? '');
+        $chunkIndex = isset($_POST['chunk_index']) ? (int)$_POST['chunk_index'] : -1;
+        $totalChunks = isset($_POST['total_chunks']) ? (int)$_POST['total_chunks'] : 0;
+        $origName = $_POST['filename'] ?? 'evidence.bin';
+        $description = $_POST['description'] ?? '';
+        $order = isset($_POST['order']) ? (int)$_POST['order'] : 0;
+
+        if (!$portfolioId || !$uploadId || $chunkIndex < 0 || $totalChunks < 1 || $totalChunks > 60 || empty($_FILES['chunk'])) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Invalid chunk upload parameters.']);
+            return;
+        }
+
+        $chunkFile = $_FILES['chunk'];
+        if (($chunkFile['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Chunk upload error code: ' . ($chunkFile['error'] ?? 'unknown')]);
+            return;
+        }
+
+        $baseMedia = App::uploadDir();
+        $evidenceDir = $baseMedia . '/evidence';
+        $tmpDir = $evidenceDir . '/tmp';
+        if (!is_dir($tmpDir)) {
+            @mkdir($tmpDir, 0755, true);
+        }
+
+        $partPath = $tmpDir . '/' . $uploadId . '.part';
+        $mode = ($chunkIndex === 0) ? 'wb' : 'ab';
+        $out = @fopen($partPath, $mode);
+        $in = @fopen($chunkFile['tmp_name'], 'rb');
+        if (!$out || !$in) {
+            if ($out) fclose($out);
+            if ($in) fclose($in);
+            http_response_code(500);
+            echo json_encode(['detail' => 'Failed to write chunk to server storage.']);
+            return;
+        }
+
+        while (!feof($in)) {
+            $buf = fread($in, 1024 * 1024);
+            if ($buf === false) break;
+            fwrite($out, $buf);
+        }
+        fclose($in);
+        fclose($out);
+
+        if ($chunkIndex < $totalChunks - 1) {
+            echo json_encode([
+                'status' => 'chunk_received',
+                'chunk_index' => $chunkIndex,
+                'total_chunks' => $totalChunks,
+            ]);
+            return;
+        }
+
+        // Final chunk received: finalize evidence file
+        $ext = pathinfo($origName, PATHINFO_EXTENSION);
+        $fileName = 'evidence_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '');
+        $finalPath = $evidenceDir . '/' . $fileName;
+        if (!@rename($partPath, $finalPath)) {
+            @copy($partPath, $finalPath);
+            @unlink($partPath);
+        }
+        @chmod($finalPath, 0644);
+
+        $relativeUrl = 'evidence/' . $fileName;
+        $fileHash = is_file($finalPath) ? hash_file('sha256', $finalPath) : hash('sha256', $relativeUrl . microtime(true));
+
+        $db = Database::getConnection();
+        $pStmt = $db->prepare('SELECT submission_round FROM poe_core_portfolio WHERE id = ?');
+        $pStmt->execute([$portfolioId]);
+        $currentRound = (int)($pStmt->fetchColumn() ?: 1);
+
+        $stmt = $db->prepare('INSERT INTO poe_core_evidence 
+            (portfolio_id, file, description, uploaded_at, submission_round, file_hash, `order`) 
+            VALUES (?, ?, ?, NOW(), ?, ?, ?)');
+        $stmt->execute([$portfolioId, $relativeUrl, $description, $currentRound, $fileHash, $order]);
+        $newId = (int)$db->lastInsertId();
+
+        http_response_code(201);
+        echo json_encode([
+            'id' => $newId,
+            'portfolio' => $portfolioId,
+            'file' => App::mediaUrl($relativeUrl),
+            'description' => $description,
+            'file_hash' => $fileHash,
+            'submission_round' => $currentRound,
+            'order' => $order
+        ]);
+    }
+
     public static function updateEvidence(int $id): void {
         $user = self::getAuthenticatedUser();
         if (!$user) {
