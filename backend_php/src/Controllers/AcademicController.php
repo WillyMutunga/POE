@@ -211,6 +211,14 @@ class AcademicController {
         }
 
         $db = Database::getConnection();
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $uStmt = $db->prepare('SELECT * FROM users_user WHERE id = ? LIMIT 1');
+        $uStmt->execute([$uid]);
+        $fullUser = $uStmt->fetch() ?: [];
+        $role = $fullUser['role'] ?? ($user['role'] ?? 'STUDENT');
+        $userCourseId = !empty($fullUser['course_id']) ? (int)$fullUser['course_id'] : null;
+        $userSemesterId = !empty($fullUser['semester_id']) ? (int)$fullUser['semester_id'] : null;
+
         $courseId = $_GET['course'] ?? null;
         $semesterId = $_GET['semester'] ?? null;
 
@@ -220,6 +228,31 @@ class AcademicController {
                 LEFT JOIN academic_semester s ON u.semester_id = s.id 
                 WHERE 1=1';
         $params = [];
+
+        if ($role === 'STUDENT') {
+            if ($userCourseId && $userSemesterId) {
+                $sql .= ' AND ((u.course_id = ? AND u.semester_id = ?) OR u.id IN (SELECT unit_id FROM academic_unitregistration WHERE student_id = ?))';
+                $params[] = $userCourseId;
+                $params[] = $userSemesterId;
+                $params[] = $uid;
+            } elseif ($userCourseId) {
+                $sql .= ' AND (u.course_id = ? OR u.id IN (SELECT unit_id FROM academic_unitregistration WHERE student_id = ?))';
+                $params[] = $userCourseId;
+                $params[] = $uid;
+            } else {
+                $sql .= ' AND u.id IN (SELECT unit_id FROM academic_unitregistration WHERE student_id = ?)';
+                $params[] = $uid;
+            }
+        } elseif ($role === 'INSTRUCTOR') {
+            $sql .= ' AND (
+                u.id IN (SELECT unit_id FROM academic_unit_instructors WHERE user_id = ?)
+                OR u.course_id IN (SELECT id FROM academic_course WHERE instructor_id = ?)
+                OR (u.course_id = (SELECT course_id FROM users_user WHERE id = ? AND course_id IS NOT NULL))
+            )';
+            $params[] = $uid;
+            $params[] = $uid;
+            $params[] = $uid;
+        }
 
         if ($courseId) {
             $sql .= ' AND u.course_id = ?';
@@ -233,19 +266,50 @@ class AcademicController {
         $sql .= ' ORDER BY u.code ASC';
         $stmt = $db->prepare($sql);
         $stmt->execute($params);
-        $units = $stmt->fetchAll();
+        $units = $stmt->fetchAll() ?: [];
 
-        // Attach elements to each unit
+        // Attach elements (and student lock/progress metadata if STUDENT)
         foreach ($units as &$u) {
+            $uId = (int)$u['id'];
+            $u['id'] = $uId;
             $u['course'] = (int)($u['course_id'] ?? 0);
             $u['semester'] = (int)($u['semester_id'] ?? 0);
             $u['is_approved'] = (bool)($u['is_approved'] ?? true);
+
             $elStmt = $db->prepare('SELECT id, name, unit_id FROM academic_element WHERE unit_id = ? ORDER BY id ASC');
-            $elStmt->execute([$u['id']]);
-            $u['elements'] = $elStmt->fetchAll() ?: [];
+            $elStmt->execute([$uId]);
+            $elements = $elStmt->fetchAll() ?: [];
+            $u['elements'] = $elements;
+
+            if ($role === 'STUDENT') {
+                $regStmt = $db->prepare('SELECT r.*, s.name as semester_name FROM academic_unitregistration r LEFT JOIN academic_semester s ON s.id = r.semester_id WHERE r.student_id = ? AND r.unit_id = ? LIMIT 1');
+                $regStmt->execute([$uid, $uId]);
+                $regRow = $regStmt->fetch();
+
+                $u['is_locked'] = (!$regRow || ($regRow['status'] ?? '') !== 'APPROVED');
+                $u['registered_semester'] = ($regRow && ($regRow['status'] ?? '') === 'APPROVED' && !empty($regRow['semester_id']))
+                    ? ['id' => (int)$regRow['semester_id'], 'name' => $regRow['semester_name']]
+                    : null;
+
+                $elCount = count($elements);
+                $oralTotal = (strtolower($u['name'] ?? '') === 'default' || str_contains(strtolower($u['name'] ?? ''), 'communication')) ? 1 : 0;
+                $cStmt = $db->prepare("SELECT assessment_type, COUNT(*) c FROM poe_core_portfolio WHERE learner_id = ? AND unit_id = ? AND status = 'EVALUATED' GROUP BY assessment_type");
+                $cStmt->execute([$uid, $uId]);
+                $counts = ['WRITTEN' => 0, 'PRACTICAL' => 0, 'ORAL' => 0];
+                $evaluated = 0;
+                foreach ($cStmt->fetchAll() as $row) {
+                    $counts[$row['assessment_type']] = (int)$row['c'];
+                    $evaluated += (int)$row['c'];
+                }
+                $u['theory_count'] = ($counts['WRITTEN'] ?? 0) . '/' . $elCount;
+                $u['practical_count'] = ($counts['PRACTICAL'] ?? 0) . '/' . $elCount;
+                $u['oral_count'] = ($counts['ORAL'] ?? 0) . '/' . $oralTotal;
+                $expected = $elCount + $elCount + $oralTotal;
+                $u['overall_progress'] = $expected > 0 ? round($evaluated / $expected * 100, 1) : 0.0;
+            }
         }
 
-        echo json_encode($units ?: []);
+        echo json_encode($units);
     }
 
     public static function myUnits(): void {
@@ -637,19 +701,20 @@ class AcademicController {
         $uStmt->execute([$uid]);
         $courseId = $uStmt->fetchColumn();
 
+        if (!$courseId) {
+            echo json_encode([]);
+            return;
+        }
+
         $sql = 'SELECT u.*, c.name as course_name, s.name as semester_name,
                        (SELECT r.status FROM academic_unitregistration r WHERE r.unit_id = u.id AND r.student_id = ? LIMIT 1) as registration_status
                 FROM academic_unit u
                 LEFT JOIN academic_course c ON u.course_id = c.id
-                LEFT JOIN academic_semester s ON u.semester_id = s.id';
-        $params = [$uid];
-        if ($courseId) {
-            $sql .= ' WHERE u.course_id = ?';
-            $params[] = (int)$courseId;
-        }
-        $sql .= ' ORDER BY u.code ASC';
+                LEFT JOIN academic_semester s ON u.semester_id = s.id
+                WHERE u.course_id = ?
+                ORDER BY u.code ASC';
         $stmt = $db->prepare($sql);
-        $stmt->execute($params);
+        $stmt->execute([$uid, (int)$courseId]);
         $units = $stmt->fetchAll() ?: [];
         echo json_encode($units);
     }
