@@ -42,6 +42,7 @@ import AdminExams from './pages/admin/AdminExams';
 import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import OnlineExams from './pages/admin/OnlineExams';
+import ShortCourses from './pages/instructor/ShortCourses';
 import Certificates from './pages/admin/Certificates';
 
 
@@ -351,6 +352,26 @@ function App() {
               <ProtectedRoute allowedRoles={['INSTRUCTOR', 'ADMIN']}>
                 <DashboardLayout>
                   <ExamRepository />
+                </DashboardLayout>
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/instructor/short-courses" 
+            element={
+              <ProtectedRoute allowedRoles={['INSTRUCTOR', 'ADMIN']}>
+                <DashboardLayout>
+                  <ShortCourses />
+                </DashboardLayout>
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/instructor/online-exams" 
+            element={
+              <ProtectedRoute allowedRoles={['INSTRUCTOR', 'ADMIN']}>
+                <DashboardLayout>
+                  <OnlineExams />
                 </DashboardLayout>
               </ProtectedRoute>
             } 

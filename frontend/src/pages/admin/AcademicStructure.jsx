@@ -65,7 +65,7 @@ const AcademicStructure = () => {
   // Form States
   const [formData, setFormData] = useState({
     school: { name: '' },
-    course: { name: '', school: '', level: 'LEVEL_6', instructor: '' },
+    course: { name: '', school: '', level: 'LEVEL_6', instructor: '', student_ids: [] },
     semester: { name: '', course: '' },
     unit: { name: '', code: '', semester: '', instructors: [], credit_hours: 45 },
     element: { name: '', unit: '' },
@@ -74,6 +74,8 @@ const AcademicStructure = () => {
 
   const [editingItem, setEditingItem] = useState({ type: null, id: null });
   const [instructors, setInstructors] = useState([]);
+  const [allStudents, setAllStudents] = useState([]);
+  const [shortCourseStudentSearch, setShortCourseStudentSearch] = useState('');
 
   const courseSchoolId = formData.course.school;
   const filteredCourseInstructors = instructors.filter(inst => 
@@ -89,10 +91,12 @@ const AcademicStructure = () => {
 
   const fetchInstructors = async () => {
     try {
-      const response = await api.get('/users/list-all/?role=INSTRUCTOR');
-      setInstructors(response.data);
+      const response = await api.get('/users/list-all/');
+      const allUsers = response.data || [];
+      setInstructors(allUsers.filter(u => u.role === 'INSTRUCTOR'));
+      setAllStudents(allUsers.filter(u => u.role === 'STUDENT'));
     } catch (error) {
-      console.error('Error fetching instructors:', error);
+      console.error('Error fetching users:', error);
     }
   };
 
@@ -1006,16 +1010,19 @@ const AcademicStructure = () => {
               <option value="LEVEL_5">Level 5</option>
               <option value="LEVEL_6">Level 6</option>
               <option value="HEADWAY">Headway</option>
+              <option value="SHORT_COURSE">Short Course</option>
             </select>
           </div>
           <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">Course Instructor</label>
+            <label className="text-xs font-bold text-slate-500 uppercase tracking-widest ml-1">
+              {formData.course.level === 'SHORT_COURSE' ? 'Assigned Supervisor (Instructor)' : 'Course Instructor'}
+            </label>
             <select 
               className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:outline-none focus:ring-4 focus:ring-primary-100 transition-all font-bold text-slate-700"
               value={formData.course.instructor || ''}
               onChange={(e) => setFormData({ ...formData, course: { ...formData.course, instructor: e.target.value ? parseInt(e.target.value) : '' } })}
             >
-              <option value="">Select Instructor</option>
+              <option value="">{formData.course.level === 'SHORT_COURSE' ? 'Select Supervisor' : 'Select Instructor'}</option>
               {courseInstructorsToDisplay.map(inst => (
                 <option key={inst.id} value={inst.id}>
                   {inst.first_name || inst.last_name ? `${inst.first_name} ${inst.last_name}`.trim() : inst.username}
@@ -1023,6 +1030,47 @@ const AcademicStructure = () => {
               ))}
             </select>
           </div>
+          {formData.course.level === 'SHORT_COURSE' && !editingItem.id && (
+            <div className="space-y-2 bg-blue-50/40 p-4 rounded-2xl border border-blue-100">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-bold text-blue-700 uppercase tracking-widest">Enroll Students (Optional)</label>
+                <span className="text-[10px] font-black text-[#0000FE]">{(formData.course.student_ids || []).length} selected</span>
+              </div>
+              <input
+                type="text"
+                placeholder="Search student by name or reg no..."
+                value={shortCourseStudentSearch}
+                onChange={(e) => setShortCourseStudentSearch(e.target.value)}
+                className="w-full px-3 py-2 bg-white border border-blue-100 rounded-xl text-xs font-bold outline-none"
+              />
+              <div className="max-h-36 overflow-y-auto space-y-1.5 bg-white p-2.5 rounded-xl border border-slate-100">
+                {allStudents
+                  .filter(st => {
+                    const q = shortCourseStudentSearch.toLowerCase();
+                    return !q || (st.full_name || '').toLowerCase().includes(q) || (st.registration_number || '').toLowerCase().includes(q) || (st.username || '').toLowerCase().includes(q);
+                  })
+                  .slice(0, 40)
+                  .map(st => {
+                    const checked = (formData.course.student_ids || []).includes(st.id);
+                    return (
+                      <label key={st.id} className="flex items-center gap-2 text-xs font-bold text-slate-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => {
+                            const prev = formData.course.student_ids || [];
+                            const next = checked ? prev.filter(id => id !== st.id) : [...prev, st.id];
+                            setFormData({ ...formData, course: { ...formData.course, student_ids: next } });
+                          }}
+                          className="rounded border-slate-300 text-[#0000FE]"
+                        />
+                        <span className="truncate">{st.full_name || st.username} ({st.registration_number || st.username})</span>
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          )}
           <button 
             onClick={() => handleSubmit('course')}
             className="w-full py-5 bg-[#0000FE] text-white font-black rounded-2xl shadow-xl shadow-blue-100 hover:bg-[#0000FE] transition-all"

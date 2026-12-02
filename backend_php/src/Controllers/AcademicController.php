@@ -119,6 +119,7 @@ class AcademicController {
                 'school_name' => $c['school_name'] ?? null,
                 'level' => $c['level'] ?? 'LEVEL_6',
                 'level_display' => $levelDisplayMap[$c['level'] ?? ''] ?? ($c['level'] ?? 'Level 6'),
+                'instructor' => !empty($c['instructor_id']) ? (int)$c['instructor_id'] : null,
                 'semesters' => $semestersByCourse[$cId] ?? [],
                 'sessions' => $sessionsByCourse[$cId] ?? [],
                 'unassigned_units' => $unassignedUnitsByCourse[$cId] ?? []
@@ -921,11 +922,28 @@ class AcademicController {
         }
 
         $db = Database::getConnection();
+        self::ensureShortCourseTable($db);
         $stmt = $db->prepare('INSERT INTO academic_course (name, school_id, level, instructor_id) VALUES (?, ?, ?, ?)');
         $stmt->execute([$name, $schoolId, $level, $instructorId]);
         $newId = (int)$db->lastInsertId();
+
+        if (!empty($input['student_ids']) && is_array($input['student_ids'])) {
+            $ins = $db->prepare('INSERT IGNORE INTO academic_shortcourse_enrollment (course_id, student_id) VALUES (?, ?)');
+            foreach ($input['student_ids'] as $sid) {
+                $ins->execute([$newId, (int)$sid]);
+            }
+        }
+
         http_response_code(201);
-        echo json_encode(['id' => $newId, 'name' => $name, 'school' => $schoolId, 'level' => $level, 'semesters' => [], 'unassigned_units' => []]);
+        echo json_encode([
+            'id' => $newId,
+            'name' => $name,
+            'school' => $schoolId,
+            'level' => $level,
+            'instructor' => $instructorId,
+            'semesters' => [],
+            'unassigned_units' => []
+        ]);
     }
 
     public static function updateCourse(int $id): void {
@@ -1263,5 +1281,145 @@ class AcademicController {
 
         $pdfBytes = \App\Utils\Pdf::table('Provisional Academic Transcript', $subtitle, ['Unit Code', 'Unit Name', 'Score', 'Grade'], $pdfRows);
         \App\Http\App::sendFile($pdfBytes, "ProvisionalResults_{$regNo}.pdf", 'application/pdf', true);
+    }
+
+    public static function ensureShortCourseTable(PDO $db): void {
+        try {
+            $db->exec('CREATE TABLE IF NOT EXISTS academic_shortcourse_enrollment (
+                id INT AUTO_INCREMENT PRIMARY KEY,
+                course_id INT NOT NULL,
+                student_id INT NOT NULL,
+                enrolled_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE KEY uniq_course_student (course_id, student_id)
+            )');
+        } catch (\Throwable $e) {}
+    }
+
+    public static function listShortCourses(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        self::ensureShortCourseTable($db);
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $role = $user['role'] ?? 'STUDENT';
+
+        $sql = "SELECT c.*, s.name as school_name, 
+                       CONCAT(COALESCE(i.first_name, ''), ' ', COALESCE(i.last_name, '')) as instructor_full_name,
+                       i.username as instructor_username
+                FROM academic_course c
+                LEFT JOIN academic_school s ON c.school_id = s.id
+                LEFT JOIN users_user i ON c.instructor_id = i.id
+                WHERE c.level = 'SHORT_COURSE'";
+        $params = [];
+
+        if ($role === 'INSTRUCTOR') {
+            $sql .= ' AND c.instructor_id = ?';
+            $params[] = $uid;
+        } elseif ($role === 'STUDENT') {
+            $sql .= ' AND (c.id IN (SELECT course_id FROM academic_shortcourse_enrollment WHERE student_id = ?) OR c.id = (SELECT course_id FROM users_user WHERE id = ?))';
+            $params[] = $uid;
+            $params[] = $uid;
+        }
+
+        $sql .= ' ORDER BY c.id DESC';
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        $courses = $stmt->fetchAll() ?: [];
+
+        foreach ($courses as &$c) {
+            $cid = (int)$c['id'];
+            $c['id'] = $cid;
+            $c['school'] = (int)$c['school_id'];
+            $c['instructor'] = !empty($c['instructor_id']) ? (int)$c['instructor_id'] : null;
+            $c['instructor_name'] = trim($c['instructor_full_name'] ?? '') ?: ($c['instructor_username'] ?? 'Unassigned');
+
+            $stStmt = $db->prepare("SELECT u.id, u.username, u.registration_number, u.first_name, u.last_name, u.email
+                                    FROM users_user u
+                                    WHERE u.role = 'STUDENT' AND (
+                                        u.course_id = ?
+                                        OR u.id IN (SELECT student_id FROM academic_shortcourse_enrollment WHERE course_id = ?)
+                                    )
+                                    ORDER BY u.first_name, u.last_name, u.username");
+            $stStmt->execute([$cid, $cid]);
+            $students = $stStmt->fetchAll() ?: [];
+            foreach ($students as &$st) {
+                $st['id'] = (int)$st['id'];
+                $st['full_name'] = trim(($st['first_name'] ?? '') . ' ' . ($st['last_name'] ?? '')) ?: $st['username'];
+            }
+            $c['students_detail'] = $students;
+            $c['student_count'] = count($students);
+        }
+
+        echo json_encode($courses);
+    }
+
+    public static function enrollShortCourseStudents(int $courseId): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        self::ensureShortCourseTable($db);
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $role = $user['role'] ?? '';
+
+        $cStmt = $db->prepare('SELECT instructor_id FROM academic_course WHERE id = ? LIMIT 1');
+        $cStmt->execute([$courseId]);
+        $supervisorId = (int)$cStmt->fetchColumn();
+
+        if (!in_array($role, ['ADMIN', 'MANAGER', 'DIRECTOR'], true) && $supervisorId !== $uid) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Only an Admin or the assigned course supervisor can enroll students.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $studentIds = $input['student_ids'] ?? [];
+        $ins = $db->prepare('INSERT IGNORE INTO academic_shortcourse_enrollment (course_id, student_id) VALUES (?, ?)');
+        foreach ($studentIds as $sid) {
+            $ins->execute([$courseId, (int)$sid]);
+        }
+
+        echo json_encode(['status' => 'success', 'enrolled' => count($studentIds)]);
+    }
+
+    public static function removeShortCourseStudent(int $courseId): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        self::ensureShortCourseTable($db);
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $role = $user['role'] ?? '';
+
+        $cStmt = $db->prepare('SELECT instructor_id FROM academic_course WHERE id = ? LIMIT 1');
+        $cStmt->execute([$courseId]);
+        $supervisorId = (int)$cStmt->fetchColumn();
+
+        if (!in_array($role, ['ADMIN', 'MANAGER', 'DIRECTOR'], true) && $supervisorId !== $uid) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Only an Admin or the assigned course supervisor can remove students.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $studentId = (int)($input['student_id'] ?? $_GET['student_id'] ?? 0);
+        if ($studentId) {
+            $db->prepare('DELETE FROM academic_shortcourse_enrollment WHERE course_id = ? AND student_id = ?')->execute([$courseId, $studentId]);
+        }
+
+        echo json_encode(['status' => 'success']);
     }
 }

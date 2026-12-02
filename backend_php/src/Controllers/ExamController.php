@@ -14,18 +14,78 @@ class ExamController {
         return JwtService::decode($matches[1]);
     }
 
+    private static function ensureExamSchema(PDO $db): void {
+        AcademicController::ensureShortCourseTable($db);
+        try {
+            $cols = $db->query('SHOW COLUMNS FROM academic_onlineexam')->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('course_id', $cols, true)) {
+                $db->exec('ALTER TABLE academic_onlineexam ADD COLUMN course_id INT NULL');
+            }
+            if (!in_array('created_by_id', $cols, true)) {
+                $db->exec('ALTER TABLE academic_onlineexam ADD COLUMN created_by_id INT NULL');
+            }
+        } catch (\Throwable $e) {}
+    }
+
+    private static function canManageExam(?array $user, PDO $db, ?int $examId = null, ?int $courseId = null): bool {
+        if (!$user) return false;
+        $role = $user['role'] ?? '';
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        if (in_array($role, ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) return true;
+        if ($role !== 'INSTRUCTOR') return false;
+
+        if ($examId !== null) {
+            $stmt = $db->prepare('SELECT e.created_by_id, c.instructor_id FROM academic_onlineexam e LEFT JOIN academic_course c ON e.course_id = c.id WHERE e.id = ? LIMIT 1');
+            $stmt->execute([$examId]);
+            $row = $stmt->fetch();
+            if ($row && ((int)$row['created_by_id'] === $uid || (int)$row['instructor_id'] === $uid)) {
+                return true;
+            }
+            return false;
+        }
+        if ($courseId !== null && $courseId > 0) {
+            $stmt = $db->prepare('SELECT instructor_id FROM academic_course WHERE id = ? LIMIT 1');
+            $stmt->execute([$courseId]);
+            return (int)$stmt->fetchColumn() === $uid;
+        }
+        return true; // Instructor creating exam for their supervised course
+    }
+
     public static function listOnlineExams(): void {
         $user = self::getAuthenticatedUser();
         $db = Database::getConnection();
-        $isAdmin = $user && in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true);
+        self::ensureExamSchema($db);
 
-        $sql = $isAdmin
-            ? 'SELECT e.*, (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count FROM academic_onlineexam e ORDER BY e.id DESC'
-            : 'SELECT id, title, class_name, duration_minutes, is_active, created_at FROM academic_onlineexam WHERE is_active = 1 ORDER BY id DESC';
+        $role = $user['role'] ?? '';
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $isAdmin = in_array($role, ['ADMIN', 'MANAGER', 'DIRECTOR'], true);
 
-        $rows = $db->query($sql)->fetchAll() ?: [];
+        if ($isAdmin) {
+            $sql = 'SELECT e.*, c.name as course_name, (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count 
+                    FROM academic_onlineexam e 
+                    LEFT JOIN academic_course c ON e.course_id = c.id
+                    ORDER BY e.id DESC';
+            $stmt = $db->query($sql);
+        } elseif ($role === 'INSTRUCTOR') {
+            $sql = 'SELECT e.*, c.name as course_name, (SELECT COUNT(*) FROM academic_onlineexamattendance a WHERE a.exam_id = e.id) as attendance_count 
+                    FROM academic_onlineexam e 
+                    LEFT JOIN academic_course c ON e.course_id = c.id
+                    WHERE e.created_by_id = ? OR c.instructor_id = ?
+                    ORDER BY e.id DESC';
+            $stmt = $db->prepare($sql);
+            $stmt->execute([$uid, $uid]);
+        } else {
+            $sql = 'SELECT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.duration_minutes, e.is_active, e.created_at 
+                    FROM academic_onlineexam e
+                    LEFT JOIN academic_course c ON e.course_id = c.id
+                    WHERE e.is_active = 1 ORDER BY e.id DESC';
+            $stmt = $db->query($sql);
+        }
+
+        $rows = $stmt->fetchAll() ?: [];
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
+            $r['course'] = !empty($r['course_id']) ? (int)$r['course_id'] : null;
             $r['duration_minutes'] = (int)($r['duration_minutes'] ?? 60);
             $r['is_active'] = (bool)($r['is_active'] ?? true);
             if (isset($r['questions'])) {
@@ -47,9 +107,40 @@ class ExamController {
         }
 
         $db = Database::getConnection();
-        $stmt = $db->query('SELECT id, title, class_name, duration_minutes, is_active, created_at 
-                            FROM academic_onlineexam WHERE is_active = 1 ORDER BY id DESC');
-        echo json_encode($stmt->fetchAll() ?: []);
+        self::ensureExamSchema($db);
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+
+        $uStmt = $db->prepare('SELECT u.course_id, u.registration_number, u.username, c.name as course_name 
+                               FROM users_user u 
+                               LEFT JOIN academic_course c ON u.course_id = c.id 
+                               WHERE u.id = ? LIMIT 1');
+        $uStmt->execute([$uid]);
+        $uRow = $uStmt->fetch() ?: [];
+        $courseId = !empty($uRow['course_id']) ? (int)$uRow['course_id'] : 0;
+        $regNo = $uRow['registration_number'] ?: ($uRow['username'] ?? '');
+        $username = $uRow['username'] ?? '';
+
+        $sql = 'SELECT DISTINCT e.id, e.title, e.class_name, e.course_id, c.name as course_name, e.duration_minutes, e.is_active, e.created_at
+                FROM academic_onlineexam e
+                LEFT JOIN academic_course c ON e.course_id = c.id
+                WHERE e.is_active = 1
+                  AND (
+                    e.course_id = ?
+                    OR e.course_id IN (SELECT course_id FROM academic_shortcourse_enrollment WHERE student_id = ?)
+                    OR e.id IN (SELECT exam_id FROM academic_onlineexamattendance WHERE student_reg_no = ? OR student_reg_no = ?)
+                  )
+                  AND e.id NOT IN (SELECT exam_id FROM academic_onlineexamattendance WHERE (student_reg_no = ? OR student_reg_no = ?) AND has_submitted = 1)
+                ORDER BY e.id DESC';
+        $stmt = $db->prepare($sql);
+        $stmt->execute([$courseId, $uid, $regNo, $username, $regNo, $username]);
+        $rows = $stmt->fetchAll() ?: [];
+        foreach ($rows as &$r) {
+            $r['id'] = (int)$r['id'];
+            $r['course'] = !empty($r['course_id']) ? (int)$r['course_id'] : null;
+            $r['duration_minutes'] = (int)($r['duration_minutes'] ?? 60);
+            $r['is_active'] = (bool)($r['is_active'] ?? true);
+        }
+        echo json_encode($rows);
     }
 
     public static function getExamDetails(int $id): void {
@@ -119,18 +210,24 @@ class ExamController {
 
     public static function createOnlineExam(): void {
         $user = self::getAuthenticatedUser();
-        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+        $db = Database::getConnection();
+        self::ensureExamSchema($db);
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $courseId = !empty($input['course']) ? (int)$input['course'] : (!empty($input['course_id']) ? (int)$input['course_id'] : null);
+
+        if (!self::canManageExam($user, $db, null, $courseId)) {
             http_response_code(403);
-            echo json_encode(['detail' => 'Admin permission required.']);
+            echo json_encode(['detail' => 'Permission required to create exams for this course.']);
             return;
         }
 
-        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
         $title = trim($input['title'] ?? '');
         $className = trim($input['class_name'] ?? '');
         $duration = (int)($input['duration_minutes'] ?? 60);
         $isActive = isset($input['is_active']) ? (int)(bool)$input['is_active'] : 1;
         $questions = json_encode($input['questions'] ?? []);
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
 
         if (!$title) {
             http_response_code(400);
@@ -138,9 +235,14 @@ class ExamController {
             return;
         }
 
-        $db = Database::getConnection();
-        $stmt = $db->prepare('INSERT INTO academic_onlineexam (title, class_name, duration_minutes, is_active, questions, created_at) VALUES (?, ?, ?, ?, ?, NOW())');
-        $stmt->execute([$title, $className, $duration, $isActive, $questions]);
+        if ($courseId && !$className) {
+            $cStmt = $db->prepare('SELECT name FROM academic_course WHERE id = ? LIMIT 1');
+            $cStmt->execute([$courseId]);
+            $className = (string)($cStmt->fetchColumn() ?: 'Short Course');
+        }
+
+        $stmt = $db->prepare('INSERT INTO academic_onlineexam (title, class_name, course_id, created_by_id, duration_minutes, is_active, questions, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, NOW())');
+        $stmt->execute([$title, $className, $courseId, $uid, $duration, $isActive, $questions]);
         $newId = (int)$db->lastInsertId();
 
         http_response_code(201);
@@ -148,6 +250,7 @@ class ExamController {
             'id' => $newId,
             'title' => $title,
             'class_name' => $className,
+            'course' => $courseId,
             'duration_minutes' => $duration,
             'is_active' => (bool)$isActive,
             'questions' => json_decode($questions, true),
@@ -156,19 +259,26 @@ class ExamController {
 
     public static function updateOnlineExam(int $id): void {
         $user = self::getAuthenticatedUser();
-        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+        $db = Database::getConnection();
+        self::ensureExamSchema($db);
+
+        if (!self::canManageExam($user, $db, $id)) {
             http_response_code(403);
-            echo json_encode(['detail' => 'Admin permission required.']);
+            echo json_encode(['detail' => 'Permission required to update this exam.']);
             return;
         }
 
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
-        $db = Database::getConnection();
 
         $fields = [];
         $params = [];
         if (isset($input['title'])) { $fields[] = 'title = ?'; $params[] = trim($input['title']); }
         if (isset($input['class_name'])) { $fields[] = 'class_name = ?'; $params[] = trim($input['class_name']); }
+        if (array_key_exists('course', $input) || array_key_exists('course_id', $input)) {
+            $cid = !empty($input['course']) ? (int)$input['course'] : (!empty($input['course_id']) ? (int)$input['course_id'] : null);
+            $fields[] = 'course_id = ?';
+            $params[] = $cid;
+        }
         if (isset($input['duration_minutes'])) { $fields[] = 'duration_minutes = ?'; $params[] = (int)$input['duration_minutes']; }
         if (isset($input['is_active'])) { $fields[] = 'is_active = ?'; $params[] = (int)(bool)$input['is_active']; }
         if (isset($input['questions'])) { $fields[] = 'questions = ?'; $params[] = json_encode($input['questions']); }
@@ -183,13 +293,15 @@ class ExamController {
 
     public static function deleteOnlineExam(int $id): void {
         $user = self::getAuthenticatedUser();
-        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+        $db = Database::getConnection();
+        self::ensureExamSchema($db);
+
+        if (!self::canManageExam($user, $db, $id)) {
             http_response_code(403);
-            echo json_encode(['detail' => 'Admin permission required.']);
+            echo json_encode(['detail' => 'Permission required to delete this exam.']);
             return;
         }
 
-        $db = Database::getConnection();
         $db->prepare('DELETE FROM academic_onlineexamattendance WHERE exam_id = ?')->execute([$id]);
         $db->prepare('DELETE FROM academic_onlineexam WHERE id = ?')->execute([$id]);
         http_response_code(204);
@@ -223,9 +335,10 @@ class ExamController {
 
     public static function addAttendance(int $id): void {
         $user = self::getAuthenticatedUser();
-        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+        $db = Database::getConnection();
+        if (!self::canManageExam($user, $db, $id)) {
             http_response_code(403);
-            echo json_encode(['detail' => 'Admin permission required.']);
+            echo json_encode(['detail' => 'Permission required to manage attendance.']);
             return;
         }
 
@@ -234,8 +347,6 @@ class ExamController {
         if (!empty($input['student_reg_no'])) {
             $regNos[] = $input['student_reg_no'];
         }
-
-        $db = Database::getConnection();
         foreach ($regNos as $regNo) {
             $regNo = trim((string)$regNo);
             if (!$regNo) continue;
@@ -252,9 +363,10 @@ class ExamController {
 
     public static function removeAttendance(int $id): void {
         $user = self::getAuthenticatedUser();
-        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+        $db = Database::getConnection();
+        if (!self::canManageExam($user, $db, $id)) {
             http_response_code(403);
-            echo json_encode(['detail' => 'Admin permission required.']);
+            echo json_encode(['detail' => 'Permission required to manage attendance.']);
             return;
         }
 
@@ -301,5 +413,121 @@ class ExamController {
         }
 
         echo json_encode(['status' => 'started']);
+    }
+
+    public static function aiGenerateQuestions(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR', 'INSTRUCTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Instructor or Admin permission required.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $prompt = trim($input['prompt'] ?? '');
+        $count = max(1, min(30, (int)($input['num_questions'] ?? 5)));
+        $difficulty = trim($input['difficulty'] ?? 'Intermediate');
+
+        if (!$prompt) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Please enter a prompt describing the questions you want.']);
+            return;
+        }
+
+        $geminiKey = getenv('GEMINI_API_KEY') ?: '';
+        $openaiKey = getenv('OPENAI_API_KEY') ?: '';
+
+        $systemPrompt = "You are an academic exam author. Generate exactly {$count} {$difficulty}-level multiple-choice questions based on the user prompt. "
+            . "Return ONLY a valid JSON array (no markdown fences) where each item has: "
+            . "{\"question\": string, \"options\": [string, string, string, string], \"correct_option_index\": integer (0 to 3)}.";
+
+        $rawText = null;
+        if ($geminiKey !== '') {
+            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" . urlencode($geminiKey);
+            $payload = json_encode([
+                'contents' => [[
+                    'parts' => [['text' => $systemPrompt . "\n\nTopic/Prompt: " . $prompt]]
+                ]],
+                'generationConfig' => [
+                    'responseMimeType' => 'application/json',
+                    'temperature' => 0.4,
+                ]
+            ]);
+            $ch = curl_init($url);
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_HTTPHEADER => ['Content-Type: application/json'],
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_TIMEOUT => 45,
+            ]);
+            $resp = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code >= 200 && $code < 300 && $resp) {
+                $decoded = json_decode($resp, true);
+                $rawText = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? null;
+            }
+        } elseif ($openaiKey !== '') {
+            $payload = json_encode([
+                'model' => 'gpt-4o-mini',
+                'messages' => [
+                    ['role' => 'system', 'content' => $systemPrompt],
+                    ['role' => 'user', 'content' => $prompt],
+                ],
+                'temperature' => 0.4,
+            ]);
+            $ch = curl_init('https://api.openai.com/v1/chat/completions');
+            curl_setopt_array($ch, [
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_POST => true,
+                CURLOPT_HTTPHEADER => [
+                    'Content-Type: application/json',
+                    'Authorization: Bearer ' . $openaiKey,
+                ],
+                CURLOPT_POSTFIELDS => $payload,
+                CURLOPT_TIMEOUT => 45,
+            ]);
+            $resp = curl_exec($ch);
+            $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($code >= 200 && $code < 300 && $resp) {
+                $decoded = json_decode($resp, true);
+                $rawText = $decoded['choices'][0]['message']['content'] ?? null;
+            }
+        } else {
+            http_response_code(400);
+            echo json_encode(['detail' => 'AI API key (GEMINI_API_KEY) is not configured in backend_php/.env on the server.']);
+            return;
+        }
+
+        if (!$rawText) {
+            http_response_code(502);
+            echo json_encode(['detail' => 'AI service did not return valid questions. Please try again.']);
+            return;
+        }
+
+        $rawText = preg_replace('/^```json\s*|\s*```$/i', '', trim($rawText));
+        $questions = json_decode($rawText, true);
+        if (!is_array($questions)) {
+            http_response_code(502);
+            echo json_encode(['detail' => 'Failed to parse AI-generated questions.']);
+            return;
+        }
+
+        $normalized = [];
+        foreach ($questions as $q) {
+            if (empty($q['question']) || empty($q['options']) || !is_array($q['options'])) continue;
+            $opts = array_slice(array_values(array_map('strval', $q['options'])), 0, 4);
+            while (count($opts) < 4) $opts[] = 'Option ' . (count($opts) + 1);
+            $idx = isset($q['correct_option_index']) ? max(0, min(3, (int)$q['correct_option_index'])) : 0;
+            $normalized[] = [
+                'question' => trim((string)$q['question']),
+                'options' => $opts,
+                'correct_option_index' => $idx,
+            ];
+        }
+
+        echo json_encode(['questions' => $normalized]);
     }
 }

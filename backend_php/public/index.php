@@ -400,7 +400,24 @@ switch (true) {
         \App\Controllers\PoeController::getReportsAnalytics();
         break;
 
+    // Short Course Routes
+    case $uri === '/academic/short-courses' && $method === 'GET':
+        \App\Controllers\AcademicController::listShortCourses();
+        break;
+
+    case preg_match('#^/academic/short-courses/(\d+)/enroll$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\AcademicController::enrollShortCourseStudents((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/short-courses/(\d+)/remove-student$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\AcademicController::removeShortCourseStudent((int)$m[1]);
+        break;
+
     // Online Exam Routes
+    case $uri === '/academic/online-exams/ai-generate' && $method === 'POST':
+        \App\Controllers\ExamController::aiGenerateQuestions();
+        break;
+
     case $uri === '/academic/online-exams/my-pending' && $method === 'GET':
         \App\Controllers\ExamController::myPending();
         break;

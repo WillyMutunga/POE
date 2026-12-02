@@ -1,12 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useSearchParams } from 'react-router-dom';
 import api from '../../api';
+import { useAuth } from '../../context/AuthContext';
 import { 
   FileText, Plus, Trash2, Edit3, Users, ChevronRight, 
-  Check, AlertCircle, X, HelpCircle, Save, CheckCircle2 
+  Check, AlertCircle, X, HelpCircle, Save, CheckCircle2, Sparkles, Loader2
 } from 'lucide-react';
 
 const OnlineExams = () => {
+  const { user } = useAuth();
+  const [searchParams] = useSearchParams();
+  const preselectedCourseId = searchParams.get('course') || '';
+
   const [exams, setExams] = useState([]);
+  const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [success, setSuccess] = useState(null);
@@ -16,8 +24,15 @@ const OnlineExams = () => {
   const [editingExam, setEditingExam] = useState(null);
   const [examTitle, setExamTitle] = useState('');
   const [examClass, setExamClass] = useState('Computer Studies');
+  const [examCourseId, setExamCourseId] = useState(preselectedCourseId);
   const [examDuration, setExamDuration] = useState(60);
   const [examActive, setExamActive] = useState(true);
+
+  // AI Question Generator states
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [aiCount, setAiCount] = useState(5);
+  const [aiDifficulty, setAiDifficulty] = useState('Intermediate');
+  const [aiGenerating, setAiGenerating] = useState(false);
   
   // Questions states
   const [questions, setQuestions] = useState([]);
@@ -31,7 +46,18 @@ const OnlineExams = () => {
 
   useEffect(() => {
     fetchExams();
+    fetchCourses();
   }, []);
+
+  const fetchCourses = async () => {
+    try {
+      const url = user?.role === 'INSTRUCTOR' ? '/academic/short-courses/' : '/academic/courses/';
+      const res = await api.get(url);
+      setCourses(res.data || []);
+    } catch (err) {
+      console.error('Error fetching courses:', err);
+    }
+  };
 
   const fetchExams = async () => {
     setLoading(true);
@@ -49,14 +75,17 @@ const OnlineExams = () => {
   const handleOpenCreateModal = () => {
     setEditingExam(null);
     setExamTitle('');
-    setExamClass('Computer Studies');
+    setExamCourseId(preselectedCourseId);
+    const matchedCourse = courses.find(c => c.id.toString() === preselectedCourseId.toString());
+    setExamClass(matchedCourse ? matchedCourse.name : 'Short Course');
     setExamDuration(60);
     setExamActive(true);
+    setAiPrompt('');
     setQuestions([
       {
         question_text: '',
         question_type: 'multiple_choice',
-        options: ['', ''],
+        options: ['', '', '', ''],
         correct_option_index: 0,
         correct_answer_text: ''
       }
@@ -64,9 +93,45 @@ const OnlineExams = () => {
     setShowModal(true);
   };
 
+  const handleAiGenerate = async () => {
+    if (!aiPrompt.trim()) {
+      alert('Please enter a prompt describing the questions you want to generate.');
+      return;
+    }
+    setAiGenerating(true);
+    try {
+      const res = await api.post('/academic/online-exams/ai-generate/', {
+        prompt: aiPrompt.trim(),
+        num_questions: parseInt(aiCount, 10) || 5,
+        difficulty: aiDifficulty
+      });
+      const generated = (res.data?.questions || []).map(q => ({
+        question_text: q.question || '',
+        question_type: 'multiple_choice',
+        options: Array.isArray(q.options) && q.options.length >= 2 ? q.options : ['', '', '', ''],
+        correct_option_index: typeof q.correct_option_index === 'number' ? q.correct_option_index : 0,
+        correct_answer_text: ''
+      }));
+      if (generated.length === 0) {
+        alert('AI did not return any questions. Try refining your prompt.');
+        return;
+      }
+      setQuestions(prev => {
+        const hasOnlyBlank = prev.length === 1 && !prev[0].question_text.trim();
+        return hasOnlyBlank ? generated : [...prev, ...generated];
+      });
+      setAiPrompt('');
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to generate questions with AI.');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
   const handleOpenEditModal = (exam) => {
     setEditingExam(exam);
     setExamTitle(exam.title);
+    setExamCourseId(exam.course || '');
     setExamClass(exam.class_name);
     setExamDuration(exam.duration_minutes);
     setExamActive(exam.is_active);
@@ -186,6 +251,7 @@ const OnlineExams = () => {
     const payload = {
       title: examTitle,
       class_name: examClass,
+      course: examCourseId ? parseInt(examCourseId, 10) : null,
       duration_minutes: parseInt(examDuration),
       is_active: examActive,
       questions: questions
@@ -356,24 +422,24 @@ const OnlineExams = () => {
       )}
 
       {/* Online Exam Creation/Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
+      {showModal && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-[32px] w-full max-w-4xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             <div className="p-8 border-b border-slate-100 flex justify-between items-center sticky top-0 bg-white z-10">
               <div>
                 <h2 className="text-2xl font-black text-slate-800 tracking-tight">
                   {editingExam ? 'Edit Online Exam' : 'Create Online Exam'}
                 </h2>
-                <p className="text-slate-500 text-xs font-bold mt-1">Configure questions, options, and correct answers.</p>
+                <p className="text-slate-500 text-xs font-bold mt-1">Configure questions, link a short course, or generate questions with AI.</p>
               </div>
-              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 font-bold">
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-slate-600 font-bold cursor-pointer">
                 <X size={20} />
               </button>
             </div>
 
             <form onSubmit={handleSaveExam} className="flex-1 overflow-y-auto p-8 space-y-8">
               {/* Core Details */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-2">
                   <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Exam Title</label>
                   <input
@@ -381,18 +447,36 @@ const OnlineExams = () => {
                     required
                     value={examTitle}
                     onChange={(e) => setExamTitle(e.target.value)}
-                    placeholder="e.g. Computer Studies Midterm"
+                    placeholder="e.g. Excel Short Course Exam"
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold"
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Class Name (Temporary)</label>
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Target Course / Short Course</label>
+                  <select
+                    value={examCourseId}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setExamCourseId(val);
+                      const cObj = courses.find(c => c.id.toString() === val.toString());
+                      if (cObj) setExamClass(cObj.name);
+                    }}
+                    className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold text-slate-700"
+                  >
+                    <option value="">General / Custom Class</option>
+                    {courses.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <label className="text-[10px] font-black uppercase tracking-widest text-slate-400">Class Label</label>
                   <input
                     type="text"
                     required
                     value={examClass}
                     onChange={(e) => setExamClass(e.target.value)}
-                    placeholder="e.g. Computer Studies"
+                    placeholder="e.g. Short Course"
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold"
                   />
                 </div>
@@ -407,6 +491,58 @@ const OnlineExams = () => {
                     placeholder="60"
                     className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:ring-2 focus:ring-primary-500/20 outline-none font-bold"
                   />
+                </div>
+              </div>
+
+              {/* AI Question Generator */}
+              <div className="bg-gradient-to-br from-blue-50 to-indigo-50/60 p-6 rounded-2xl border border-blue-100 space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-9 h-9 bg-[#0000FE] text-white rounded-xl flex items-center justify-center shadow-sm">
+                      <Sparkles size={18} />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-800">AI Question Generator</h3>
+                      <p className="text-[11px] font-bold text-slate-500">Describe the topic and difficulty — AI will draft multiple-choice questions for you.</p>
+                    </div>
+                  </div>
+                </div>
+                <textarea
+                  rows={2}
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="e.g., Generate practical questions on Microsoft Excel SUM, IF, VLOOKUP formulas and chart types for short course students..."
+                  className="w-full px-4 py-3 bg-white border border-blue-100 rounded-xl text-xs font-bold text-slate-700 outline-none focus:ring-2 focus:ring-[#0000FE]/20 resize-none"
+                />
+                <div className="flex flex-wrap items-center gap-3">
+                  <select
+                    value={aiCount}
+                    onChange={(e) => setAiCount(e.target.value)}
+                    className="px-3 py-2.5 bg-white border border-blue-100 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                  >
+                    <option value={5}>5 Questions</option>
+                    <option value={10}>10 Questions</option>
+                    <option value={15}>15 Questions</option>
+                    <option value={20}>20 Questions</option>
+                  </select>
+                  <select
+                    value={aiDifficulty}
+                    onChange={(e) => setAiDifficulty(e.target.value)}
+                    className="px-3 py-2.5 bg-white border border-blue-100 rounded-xl text-xs font-bold text-slate-700 outline-none"
+                  >
+                    <option value="Beginner">Beginner</option>
+                    <option value="Intermediate">Intermediate</option>
+                    <option value="Advanced">Advanced</option>
+                  </select>
+                  <button
+                    type="button"
+                    disabled={aiGenerating}
+                    onClick={handleAiGenerate}
+                    className="ml-auto px-5 py-2.5 bg-[#0000FE] hover:bg-blue-700 text-white font-black text-xs rounded-xl shadow-md transition-all flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    {aiGenerating ? <Loader2 size={15} className="animate-spin" /> : <Sparkles size={15} />}
+                    {aiGenerating ? 'Generating...' : 'Generate with AI'}
+                  </button>
                 </div>
               </div>
 
@@ -579,7 +715,8 @@ const OnlineExams = () => {
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Attendance & Results Modal */}
