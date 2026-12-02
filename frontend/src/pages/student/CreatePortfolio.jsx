@@ -23,6 +23,7 @@ const CreatePortfolio = () => {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [elements, setElements] = useState([]);
   const [selectedElement, setSelectedElement] = useState('');
+  const [customElement, setCustomElement] = useState('');
   const [assessmentType, setAssessmentType] = useState('');
   const [loadingUnit, setLoadingUnit] = useState(true);
 
@@ -52,6 +53,7 @@ const CreatePortfolio = () => {
         description,
         unit: unitId,
         element: selectedElement || null,
+        custom_element: elements.length === 0 && customElement.trim() ? customElement.trim() : null,
         assessment_type: assessmentType || null,
         status: 'DRAFT'
       };
@@ -96,23 +98,34 @@ const CreatePortfolio = () => {
 
         <form onSubmit={handleSubmit} className="space-y-8">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Element Selector Dropdown */}
+            {/* Element Selector or Manual Input */}
             <div className="space-y-2">
-              <label className="text-sm font-bold text-slate-700 ml-1">Academic Element *</label>
-              <select
-                required
-                disabled={loadingUnit}
-                value={selectedElement}
-                onChange={(e) => setSelectedElement(e.target.value)}
-                className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:outline-none focus:ring-4 focus:ring-primary-100 transition-all font-bold text-sm text-slate-700 disabled:opacity-50"
-              >
-                <option value="">Select Element</option>
-                {elements.map(el => (
-                  <option key={el.id} value={el.id}>{el.name}</option>
-                ))}
-              </select>
-              {elements.length === 0 && !loadingUnit && (
-                <p className="text-[10px] text-amber-600 font-bold ml-1">No elements exist for this unit. Ask an administrator to define elements.</p>
+              <label className="text-sm font-bold text-slate-700 ml-1">
+                Academic Element <span className="text-xs font-medium text-slate-400">(Optional)</span>
+              </label>
+              {loadingUnit || elements.length > 0 ? (
+                <select
+                  disabled={loadingUnit}
+                  value={selectedElement}
+                  onChange={(e) => setSelectedElement(e.target.value)}
+                  className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:outline-none focus:ring-4 focus:ring-primary-100 transition-all font-bold text-sm text-slate-700 disabled:opacity-50"
+                >
+                  <option value="">Select Element (Optional)</option>
+                  {elements.map(el => (
+                    <option key={el.id} value={el.id}>{el.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <>
+                  <input
+                    type="text"
+                    placeholder="Type element name (e.g., Element 1: Practical Setup)"
+                    value={customElement}
+                    onChange={(e) => setCustomElement(e.target.value)}
+                    className="w-full px-6 py-4 bg-slate-50 border border-slate-100 rounded-2xl focus:outline-none focus:ring-4 focus:ring-primary-100 transition-all font-bold text-sm text-slate-700"
+                  />
+                  <p className="text-[10px] text-slate-400 font-bold ml-1">No predefined elements for this unit. You can type one manually or leave it blank.</p>
+                </>
               )}
             </div>
 

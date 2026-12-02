@@ -117,7 +117,9 @@ class PoeController {
         $description = trim($body['description'] ?? '');
         $unitId = !empty($body['unit']) ? (int)$body['unit'] : (!empty($body['unit_id']) ? (int)$body['unit_id'] : null);
         $elementId = !empty($body['element']) ? (int)$body['element'] : (!empty($body['element_id']) ? (int)$body['element_id'] : null);
+        $customElement = trim($body['custom_element'] ?? '');
         $assessmentType = $body['assessment_type'] ?? 'WRITTEN';
+        $learnerId = !empty($body['learner']) ? (int)$body['learner'] : (int)$user['id'];
 
         if (!$title || !$unitId) {
             http_response_code(400);
@@ -126,10 +128,24 @@ class PoeController {
         }
 
         $db = Database::getConnection();
+
+        if (!$elementId && $customElement !== '') {
+            $chkEl = $db->prepare('SELECT id FROM academic_element WHERE unit_id = ? AND LOWER(name) = LOWER(?) LIMIT 1');
+            $chkEl->execute([$unitId, $customElement]);
+            $existingElId = $chkEl->fetchColumn();
+            if ($existingElId) {
+                $elementId = (int)$existingElId;
+            } else {
+                $insEl = $db->prepare('INSERT INTO academic_element (name, unit_id) VALUES (?, ?)');
+                $insEl->execute([strtoupper($customElement), $unitId]);
+                $elementId = (int)$db->lastInsertId();
+            }
+        }
+
         $stmt = $db->prepare('INSERT INTO poe_core_portfolio 
             (title, description, learner_id, unit_id, element_id, assessment_type, status, submission_round, verification_status, created_at, updated_at) 
             VALUES (?, ?, ?, ?, ?, ?, "DRAFT", 1, "PENDING", NOW(), NOW())');
-        $stmt->execute([$title, $description, $user['id'], $unitId, $elementId, $assessmentType]);
+        $stmt->execute([$title, $description, $learnerId, $unitId, $elementId, $assessmentType]);
         $newId = (int)$db->lastInsertId();
 
         // Activity log
