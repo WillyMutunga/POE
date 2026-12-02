@@ -442,10 +442,16 @@ class ExamController {
             . "{\"question\": string, \"options\": [string, string, string, string], \"correct_option_index\": integer (0 to 3)}.";
 
         $rawText = null;
+        $apiError = null;
         if ($geminiKey !== '') {
-            $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=" . urlencode($geminiKey);
+            if (str_starts_with($geminiKey, 'AQ.')) {
+                $url = "https://aiplatform.googleapis.com/v1/publishers/google/models/gemini-2.5-flash:generateContent?key=" . urlencode($geminiKey);
+            } else {
+                $url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=" . urlencode($geminiKey);
+            }
             $payload = json_encode([
                 'contents' => [[
+                    'role' => 'user',
                     'parts' => [['text' => $systemPrompt . "\n\nTopic/Prompt: " . $prompt]]
                 ]],
                 'generationConfig' => [
@@ -463,10 +469,14 @@ class ExamController {
             ]);
             $resp = curl_exec($ch);
             $code = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            $curlErr = curl_error($ch);
             curl_close($ch);
             if ($code >= 200 && $code < 300 && $resp) {
                 $decoded = json_decode($resp, true);
                 $rawText = $decoded['candidates'][0]['content']['parts'][0]['text'] ?? null;
+            } else {
+                $decodedErr = json_decode((string)$resp, true);
+                $apiError = $decodedErr['error']['message'] ?? ($curlErr ?: "HTTP {$code}");
             }
         } elseif ($openaiKey !== '') {
             $payload = json_encode([
@@ -503,7 +513,9 @@ class ExamController {
 
         if (!$rawText) {
             http_response_code(502);
-            echo json_encode(['detail' => 'AI service did not return valid questions. Please try again.']);
+            $msg = 'AI service did not return valid questions.';
+            if ($apiError) $msg .= ' (' . $apiError . ')';
+            echo json_encode(['detail' => $msg]);
             return;
         }
 
