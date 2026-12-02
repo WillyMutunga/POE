@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useParams, useNavigate } from 'react-router-dom';
 import api from '../../api';
 import { 
@@ -102,7 +103,8 @@ const PortfolioDetail = () => {
       name: file.name.replace(/\.[^/.]+$/, ""), // default: filename without extension
       tempId: Math.random().toString(36).substring(7)
     }));
-    setStagedFiles(selectedFiles);
+    if (selectedFiles.length === 0) return;
+    setStagedFiles(prev => (showUploadModal ? [...prev, ...selectedFiles] : selectedFiles));
     setShowUploadModal(true);
     e.target.value = null; // reset file input
   };
@@ -127,7 +129,7 @@ const PortfolioDetail = () => {
       fetchPortfolio();
     } catch (error) {
       console.error('Upload failed:', error);
-      alert('Failed to upload evidence. Please try again.');
+      alert(error.response?.data?.detail || 'Failed to upload evidence. Please try again.');
     } finally {
       setUploading(false);
     }
@@ -755,8 +757,8 @@ const PortfolioDetail = () => {
         </div>
       )}
 
-      {showUploadModal && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
+      {showUploadModal && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
           <div className="min-h-full flex items-center justify-center py-8">
             <div className="bg-white rounded-[32px] w-full max-w-xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative flex flex-col max-h-[85vh]">
               <div className="p-8 border-b border-slate-50 flex justify-between items-center sticky top-0 bg-white z-10 shadow-sm">
@@ -867,7 +869,12 @@ const PortfolioDetail = () => {
               </div>
 
               {/* Action Buttons */}
-              <div className="p-8 border-t border-slate-50 bg-slate-50/50 flex gap-4 sticky bottom-0 z-10 shrink-0">
+              <div className="p-6 md:p-8 border-t border-slate-100 bg-slate-50/70 flex flex-wrap gap-3 sticky bottom-0 z-10 shrink-0">
+                <label className="px-5 py-4 bg-white border border-blue-200 text-[#0000FE] font-black rounded-2xl hover:bg-blue-50 transition-all text-xs flex items-center gap-2 cursor-pointer">
+                  <Plus size={16} />
+                  Add More Files
+                  <input type="file" className="hidden" multiple onChange={handleFilesSelected} />
+                </label>
                 <button
                   type="button"
                   onClick={() => {
@@ -884,12 +891,13 @@ const PortfolioDetail = () => {
                   disabled={uploading}
                   className="flex-1 px-6 py-4 bg-[#0000FE] text-white font-black rounded-2xl shadow-lg hover:bg-blue-700 disabled:opacity-50 transition-all text-xs"
                 >
-                  {uploading ? 'Uploading...' : 'Upload Staged Evidence'}
+                  {uploading ? 'Uploading...' : `Upload (${stagedFiles.length})`}
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {previewFile && (

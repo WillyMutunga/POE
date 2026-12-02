@@ -272,29 +272,9 @@ class PoeController {
         }
 
         $file = $_FILES['file'];
-        if ($file['error'] !== UPLOAD_ERR_OK) {
-            http_response_code(400);
-            echo json_encode(['detail' => 'File upload error code: ' . $file['error']]);
-            return;
-        }
-
-        $uploadDir = __DIR__ . '/../../public/media/evidence/';
-        if (!is_dir($uploadDir)) {
-            mkdir($uploadDir, 0755, true);
-        }
-
-        $ext = pathinfo($file['name'], PATHINFO_EXTENSION);
-        $fileName = 'evidence_' . time() . '_' . bin2hex(random_bytes(4)) . '.' . $ext;
-        $targetPath = $uploadDir . $fileName;
-
-        if (!move_uploaded_file($file['tmp_name'], $targetPath)) {
-            http_response_code(500);
-            echo json_encode(['detail' => 'Failed to save uploaded file.']);
-            return;
-        }
-
-        $fileHash = hash_file('sha256', $targetPath);
-        $relativeUrl = 'evidence/' . $fileName;
+        $relativeUrl = App::saveUpload($file, 'evidence');
+        $savedPath = App::uploadDir() . '/' . $relativeUrl;
+        $fileHash = is_file($savedPath) ? hash_file('sha256', $savedPath) : hash('sha256', $relativeUrl . microtime(true));
 
         $db = Database::getConnection();
         

@@ -116,28 +116,63 @@ class App {
     }
 
     public static function uploadDir(): string {
-        $dir = dirname(__DIR__, 2) . '/public/media';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0755, true);
+        $docRoot = rtrim($_SERVER['DOCUMENT_ROOT'] ?? '', '/\\');
+        $candidates = array_filter([
+            $docRoot ? $docRoot . '/media' : null,
+            dirname(__DIR__, 2) . '/public/media',
+            dirname(__DIR__, 3) . '/media',
+            dirname(__DIR__, 2) . '/media',
+        ]);
+
+        foreach ($candidates as $dir) {
+            if (!is_dir($dir)) {
+                @mkdir($dir, 0755, true);
+            }
+            if (is_dir($dir) && is_writable($dir)) {
+                return $dir;
+            }
         }
-        return $dir;
+
+        $fallback = dirname(__DIR__, 2) . '/public/media';
+        if (!is_dir($fallback)) {
+            @mkdir($fallback, 0777, true);
+        }
+        return $fallback;
     }
 
     public static function saveUpload(array $file, string $subdir): string {
         if (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK) {
-            self::error('File upload failed.', 400);
+            self::error('File upload failed (code ' . ($file['error'] ?? 'unknown') . ').', 400);
         }
-        $targetDir = self::uploadDir() . '/' . trim($subdir, '/');
-        if (!is_dir($targetDir)) {
-            mkdir($targetDir, 0755, true);
-        }
+        $sub = trim($subdir, '/');
+        $docRoot = rtrim($_SERVER['DOCUMENT_ROOT'] ?? '', '/\\');
+        $baseCandidates = array_values(array_unique(array_filter([
+            $docRoot ? $docRoot . '/media' : null,
+            dirname(__DIR__, 2) . '/public/media',
+            dirname(__DIR__, 3) . '/media',
+            dirname(__DIR__, 2) . '/media',
+        ])));
+
         $ext = pathinfo($file['name'] ?? 'file', PATHINFO_EXTENSION);
-        $name = $subdir . '_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '');
-        $path = $targetDir . '/' . $name;
-        if (!move_uploaded_file($file['tmp_name'], $path)) {
-            self::error('Failed to save uploaded file.', 500);
+        $name = $sub . '_' . time() . '_' . bin2hex(random_bytes(4)) . ($ext ? '.' . $ext : '');
+
+        foreach ($baseCandidates as $base) {
+            $targetDir = $base . '/' . $sub;
+            if (!is_dir($targetDir)) {
+                @mkdir($targetDir, 0755, true);
+            }
+            if (!is_dir($targetDir) || !is_writable($targetDir)) {
+                continue;
+            }
+            $path = $targetDir . '/' . $name;
+            if (@move_uploaded_file($file['tmp_name'], $path) || @copy($file['tmp_name'], $path)) {
+                @chmod($path, 0644);
+                return $sub . '/' . $name;
+            }
         }
-        return trim($subdir, '/') . '/' . $name;
+
+        self::error('Failed to save uploaded file. Check server media directory permissions.', 500);
+        return '';
     }
 
     public static function mediaUrl(?string $path): ?string {
