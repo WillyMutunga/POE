@@ -462,5 +462,304 @@ class AuthController {
             echo json_encode(['detail' => 'Error creating user: ' . $e->getMessage()]);
         }
     }
+
+    public static function updateUser(int $id): void {
+        try {
+            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+            if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches) || !($payload = JwtService::decode($matches[1]))) {
+                http_response_code(401);
+                echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+                return;
+            }
+            if (!in_array($payload['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+                http_response_code(403);
+                echo json_encode(['detail' => 'Admin permission required.']);
+                return;
+            }
+
+            $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            $db = Database::getConnection();
+
+            $fields = [];
+            $params = [];
+            if (array_key_exists('registration_number', $input)) { $fields[] = 'registration_number = ?'; $params[] = $input['registration_number'] !== '' ? trim($input['registration_number']) : null; }
+            if (array_key_exists('cdacc_registration_number', $input)) { $fields[] = 'cdacc_registration_number = ?'; $params[] = $input['cdacc_registration_number'] !== '' ? trim($input['cdacc_registration_number']) : null; }
+            if (isset($input['role'])) { $fields[] = 'role = ?'; $params[] = trim($input['role']); }
+            if (array_key_exists('course', $input)) { $fields[] = 'course_id = ?'; $params[] = !empty($input['course']) ? (int)$input['course'] : null; }
+            if (array_key_exists('semester', $input)) { $fields[] = 'semester_id = ?'; $params[] = !empty($input['semester']) ? (int)$input['semester'] : null; }
+            if (isset($input['intake'])) { $fields[] = 'intake = ?'; $params[] = trim($input['intake']); }
+            if (isset($input['first_name'])) { $fields[] = 'first_name = ?'; $params[] = trim($input['first_name']); }
+            if (isset($input['last_name'])) { $fields[] = 'last_name = ?'; $params[] = trim($input['last_name']); }
+            if (isset($input['email'])) { $fields[] = 'email = ?'; $params[] = trim($input['email']); }
+            if (!empty($input['password'])) {
+                $fields[] = 'password = ?';
+                $params[] = \App\Auth\DjangoPasswordHasher::make($input['password']);
+            }
+
+            if (!empty($fields)) {
+                $params[] = $id;
+                $db->prepare('UPDATE users_user SET ' . implode(', ', $fields) . ' WHERE id = ?')->execute($params);
+            }
+
+            if (isset($input['assigned_units']) && is_array($input['assigned_units'])) {
+                $db->prepare('DELETE FROM academic_unit_instructors WHERE user_id = ?')->execute([$id]);
+                $ins = $db->prepare('INSERT INTO academic_unit_instructors (unit_id, user_id) VALUES (?, ?)');
+                foreach ($input['assigned_units'] as $unitId) {
+                    $ins->execute([(int)$unitId, $id]);
+                }
+            }
+
+            $uStmt = $db->prepare('SELECT * FROM users_user WHERE id = ? LIMIT 1');
+            $uStmt->execute([$id]);
+            $u = $uStmt->fetch();
+            if (!$u) {
+                http_response_code(404);
+                echo json_encode(['detail' => 'User not found.']);
+                return;
+            }
+            echo json_encode(\App\Serializers::user($u));
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['detail' => 'Error updating user: ' . $e->getMessage()]);
+        }
+    }
+
+    public static function deleteUser(int $id): void {
+        try {
+            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+            if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches) || !($payload = JwtService::decode($matches[1]))) {
+                http_response_code(401);
+                echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+                return;
+            }
+            if (!in_array($payload['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+                http_response_code(403);
+                echo json_encode(['detail' => 'Admin permission required.']);
+                return;
+            }
+
+            $db = Database::getConnection();
+            $db->prepare('DELETE FROM academic_unit_instructors WHERE user_id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM academic_unitregistration WHERE student_id = ?')->execute([$id]);
+            $db->prepare('DELETE FROM users_user WHERE id = ?')->execute([$id]);
+            http_response_code(204);
+        } catch (\Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Could not delete user: ' . $e->getMessage()]);
+        }
+    }
+
+    public static function bulkEnroll(): void {
+        try {
+            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+            if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches) || !($payload = JwtService::decode($matches[1]))) {
+                http_response_code(401);
+                echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+                return;
+            }
+            if (!in_array($payload['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+                http_response_code(403);
+                echo json_encode(['detail' => 'Admin permission required.']);
+                return;
+            }
+
+            $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            $students = $input['students'] ?? [];
+            $courseId = !empty($input['course']) ? (int)$input['course'] : null;
+            $semesterId = !empty($input['semester']) ? (int)$input['semester'] : null;
+            $intake = $input['intake'] ?? 'JANUARY';
+
+            $db = Database::getConnection();
+            $created = 0;
+            foreach ($students as $s) {
+                $regNo = trim($s['registration_number'] ?? '');
+                $username = trim($s['username'] ?? '') ?: $regNo;
+                if (!$username) continue;
+                $email = trim($s['email'] ?? '') ?: "{$username}@headwaycollege.ac.ke";
+                $password = $regNo ?: $username;
+
+                $chk = $db->prepare('SELECT id FROM users_user WHERE username = ? LIMIT 1');
+                $chk->execute([$username]);
+                if ($chk->fetch()) continue;
+
+                $hash = \App\Auth\DjangoPasswordHasher::make($password);
+                $stmt = $db->prepare('INSERT INTO users_user (username, registration_number, email, password, role, course_id, semester_id, intake, is_active, is_staff, is_superuser, date_joined) 
+                                      VALUES (?, ?, ?, ?, "STUDENT", ?, ?, ?, 1, 0, 0, NOW())');
+                $stmt->execute([$username, $regNo ?: $username, $email, $hash, $courseId, $semesterId, $intake]);
+                $created++;
+            }
+
+            echo json_encode(['status' => 'success', 'created' => $created]);
+        } catch (\Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Error in bulk enrollment: ' . $e->getMessage()]);
+        }
+    }
+
+    public static function changePassword(): void {
+        try {
+            $authHeader = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+            if (!preg_match('/Bearer\s(\S+)/', $authHeader, $matches) || !($payload = JwtService::decode($matches[1]))) {
+                http_response_code(401);
+                echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+                return;
+            }
+
+            $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            $newPassword = $input['new_password'] ?? $input['password'] ?? '';
+            $confirmPassword = $input['confirm_password'] ?? $newPassword;
+
+            if (strlen($newPassword) < 6) {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Password must be at least 6 characters long.']);
+                return;
+            }
+            if ($newPassword !== $confirmPassword) {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Passwords do not match.']);
+                return;
+            }
+
+            $db = Database::getConnection();
+            $hash = \App\Auth\DjangoPasswordHasher::make($newPassword);
+            $db->prepare('UPDATE users_user SET password = ? WHERE id = ?')->execute([$hash, (int)$payload['user_id']]);
+
+            echo json_encode(['detail' => 'Password updated successfully.']);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['detail' => 'Failed to update password.']);
+        }
+    }
+
+    public static function requestPasswordReset(): void {
+        try {
+            $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            $email = trim($input['email'] ?? '');
+            if (!$email) {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Email address is required.']);
+                return;
+            }
+
+            $db = Database::getConnection();
+            $stmt = $db->prepare('SELECT id, username, email, first_name FROM users_user WHERE LOWER(email) = LOWER(?) LIMIT 1');
+            $stmt->execute([$email]);
+            $u = $stmt->fetch();
+
+            if ($u) {
+                $uidb64 = rtrim(strtr(base64_encode((string)$u['id']), '+/', '-_'), '=');
+                $token = JwtService::encode([
+                    'user_id' => (int)$u['id'],
+                    'purpose' => 'password_reset',
+                    'exp' => time() + 3600,
+                ]);
+                $link = "https://poe.headwaycollege.ac.ke/reset-password/{$uidb64}/{$token}";
+                $name = $u['first_name'] ?: $u['username'];
+                \App\Utils\Mailer::send(
+                    $u['email'],
+                    'Headway PoE - Password Reset Request',
+                    "Hello {$name},\n\nClick the link below to reset your password (valid for 1 hour):\n{$link}\n\nIf you did not request this, please ignore this email."
+                );
+            }
+
+            echo json_encode(['detail' => 'If an account with that email exists, a password reset link has been sent.']);
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['detail' => 'Failed to process password reset request.']);
+        }
+    }
+
+    public static function confirmPasswordReset(): void {
+        try {
+            $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+            $uidb64 = trim($input['uidb64'] ?? '');
+            $token = trim($input['token'] ?? '');
+            $newPassword = $input['new_password'] ?? '';
+
+            if (!$uidb64 || !$token || strlen($newPassword) < 6) {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Invalid reset link or password too short.']);
+                return;
+            }
+
+            $payload = JwtService::decode($token);
+            if (!$payload || ($payload['purpose'] ?? '') !== 'password_reset') {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Invalid or expired reset token.']);
+                return;
+            }
+
+            $decodedId = (int)base64_decode(strtr($uidb64, '-_', '+/'));
+            if ($decodedId !== (int)($payload['user_id'] ?? 0)) {
+                http_response_code(400);
+                echo json_encode(['detail' => 'Invalid reset link user mismatch.']);
+                return;
+            }
+
+            $db = Database::getConnection();
+            $hash = \App\Auth\DjangoPasswordHasher::make($newPassword);
+            $db->prepare('UPDATE users_user SET password = ? WHERE id = ?')->execute([$hash, $decodedId]);
+
+            echo json_encode(['detail' => 'Your password has been reset successfully. You can now sign in.']);
+        } catch (\Throwable $e) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Failed to reset password.']);
+        }
+    }
+
+    public static function exportStudentsCsv(): void {
+        try {
+            $db = Database::getConnection();
+            $stmt = $db->query("SELECT u.registration_number, u.username, u.first_name, u.last_name, u.email, c.name as course_name, u.intake 
+                                FROM users_user u 
+                                LEFT JOIN academic_course c ON u.course_id = c.id 
+                                WHERE u.role = 'STUDENT' 
+                                ORDER BY u.registration_number ASC");
+
+            $out = fopen('php://temp', 'r+');
+            fputcsv($out, ['Registration Number', 'Username', 'First Name', 'Last Name', 'Email', 'Course', 'Intake']);
+            while ($r = $stmt->fetch()) {
+                fputcsv($out, [
+                    $r['registration_number'] ?: '',
+                    $r['username'] ?: '',
+                    $r['first_name'] ?: '',
+                    $r['last_name'] ?: '',
+                    $r['email'] ?: '',
+                    $r['course_name'] ?: 'Unassigned',
+                    $r['intake'] ?: '',
+                ]);
+            }
+            rewind($out);
+            $csv = stream_get_contents($out);
+            fclose($out);
+
+            \App\Http\App::sendFile($csv, 'all_students.csv', 'text/csv');
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['detail' => 'Error exporting CSV: ' . $e->getMessage()]);
+        }
+    }
+
+    public static function exportInstructorsPdf(): void {
+        try {
+            $db = Database::getConnection();
+            $stmt = $db->query("SELECT u.username, u.first_name, u.last_name, u.email, c.name as course_name 
+                                FROM users_user u 
+                                LEFT JOIN academic_course c ON u.course_id = c.id 
+                                WHERE u.role = 'INSTRUCTOR' 
+                                ORDER BY u.first_name, u.last_name, u.username");
+            $rows = [];
+            while ($r = $stmt->fetch()) {
+                $name = trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? '')) ?: $r['username'];
+                $rows[] = [$name, $r['username'], $r['email'] ?: '-', $r['course_name'] ?: 'General'];
+            }
+
+            $pdfBytes = \App\Utils\Pdf::table('Instructors Register', 'Headway College PoE System', ['Full Name', 'Username', 'Email', 'Course'], $rows);
+            \App\Http\App::sendFile($pdfBytes, 'instructors_list.pdf', 'application/pdf');
+        } catch (\Throwable $e) {
+            http_response_code(500);
+            echo json_encode(['detail' => 'Error exporting PDF: ' . $e->getMessage()]);
+        }
+    }
 }
 

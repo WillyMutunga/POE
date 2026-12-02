@@ -53,6 +53,158 @@ class CertificateController {
         echo json_encode($template ?: []);
     }
 
+    public static function saveTemplate(?int $id = null): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Admin permission required.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $db = Database::getConnection();
+
+        if (!$id) {
+            $existing = $db->query('SELECT id FROM academic_certificatetemplate LIMIT 1')->fetch();
+            if ($existing) {
+                $id = (int)$existing['id'];
+            }
+        }
+
+        $allowed = [
+            'college_name', 'college_motto', 'title', 'logo', 'signature_left_label',
+            'signature_right_label', 'logo_size', 'college_name_font_size', 'title_font_size',
+            'student_name_font_size', 'award_title_font_size', 'modules_font_size',
+            'spacing_multiplier', 'primary_color', 'accent_color', 'footer_text'
+        ];
+
+        $cols = $db->query('DESCRIBE academic_certificatetemplate')->fetchAll(PDO::FETCH_COLUMN);
+        $fields = [];
+        $params = [];
+        foreach ($allowed as $key) {
+            if (array_key_exists($key, $input) && in_array($key, $cols, true)) {
+                $fields[$key] = $input[$key];
+            }
+        }
+
+        if ($id) {
+            if (!empty($fields)) {
+                $sets = [];
+                foreach ($fields as $k => $v) {
+                    $sets[] = "`{$k}` = ?";
+                    $params[] = $v;
+                }
+                $params[] = $id;
+                $db->prepare('UPDATE academic_certificatetemplate SET ' . implode(', ', $sets) . ' WHERE id = ?')->execute($params);
+            }
+        } else {
+            if (empty($fields)) {
+                $fields = ['college_name' => 'HEADWAY COLLEGE OF PROFESSIONAL STUDIES', 'title' => 'Certificate of Competence'];
+            }
+            $colNames = array_map(fn($k) => "`{$k}`", array_keys($fields));
+            $placeholders = array_fill(0, count($fields), '?');
+            $db->prepare('INSERT INTO academic_certificatetemplate (' . implode(', ', $colNames) . ') VALUES (' . implode(', ', $placeholders) . ')')
+               ->execute(array_values($fields));
+            $id = (int)$db->lastInsertId();
+        }
+
+        $stmt = $db->prepare('SELECT * FROM academic_certificatetemplate WHERE id = ? LIMIT 1');
+        $stmt->execute([$id]);
+        echo json_encode($stmt->fetch() ?: []);
+    }
+
+    public static function createCertificate(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Admin permission required.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $studentId = !empty($input['student']) ? (int)$input['student'] : null;
+        $certRefNo = trim($input['cert_ref_no'] ?? '');
+        $regNo = trim($input['registration_no'] ?? '');
+        $studentName = trim($input['student_name'] ?? '');
+        $awardTitle = trim($input['award_title'] ?? '');
+        $modules = json_encode($input['modules_covered'] ?? []);
+        $dateEarned = $input['date_earned'] ?? date('Y-m-d');
+        $printDate = $input['print_date'] ?? date('Y-m-d');
+        $qrText = trim($input['qr_code_text'] ?? "https://poe.headwaycollege.ac.ke/verify/{$certRefNo}");
+
+        if (!$certRefNo || !$regNo || !$studentName) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Student name, registration number, and reference number are required.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $stmt = $db->prepare('INSERT INTO academic_certificate 
+            (student_id, cert_ref_no, registration_no, student_name, award_title, modules_covered, date_earned, print_date, qr_code_text, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())');
+        $stmt->execute([$studentId, $certRefNo, $regNo, $studentName, $awardTitle, $modules, $dateEarned, $printDate, $qrText]);
+        $newId = (int)$db->lastInsertId();
+
+        $out = $db->prepare('SELECT * FROM academic_certificate WHERE id = ? LIMIT 1');
+        $out->execute([$newId]);
+        $cert = $out->fetch();
+        if ($cert) {
+            $cert['modules_covered'] = json_decode($cert['modules_covered'] ?? '[]', true);
+        }
+        http_response_code(201);
+        echo json_encode($cert ?: ['id' => $newId]);
+    }
+
+    public static function updateCertificate(int $id): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Admin permission required.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $db = Database::getConnection();
+
+        $fields = [];
+        $params = [];
+        if (array_key_exists('student', $input)) { $fields[] = 'student_id = ?'; $params[] = !empty($input['student']) ? (int)$input['student'] : null; }
+        if (isset($input['cert_ref_no'])) { $fields[] = 'cert_ref_no = ?'; $params[] = trim($input['cert_ref_no']); }
+        if (isset($input['registration_no'])) { $fields[] = 'registration_no = ?'; $params[] = trim($input['registration_no']); }
+        if (isset($input['student_name'])) { $fields[] = 'student_name = ?'; $params[] = trim($input['student_name']); }
+        if (isset($input['award_title'])) { $fields[] = 'award_title = ?'; $params[] = trim($input['award_title']); }
+        if (isset($input['modules_covered'])) { $fields[] = 'modules_covered = ?'; $params[] = json_encode($input['modules_covered']); }
+        if (isset($input['date_earned'])) { $fields[] = 'date_earned = ?'; $params[] = $input['date_earned']; }
+        if (isset($input['print_date'])) { $fields[] = 'print_date = ?'; $params[] = $input['print_date']; }
+        if (isset($input['qr_code_text'])) { $fields[] = 'qr_code_text = ?'; $params[] = trim($input['qr_code_text']); }
+
+        if (!empty($fields)) {
+            $params[] = $id;
+            $db->prepare('UPDATE academic_certificate SET ' . implode(', ', $fields) . ' WHERE id = ?')->execute($params);
+        }
+
+        $out = $db->prepare('SELECT * FROM academic_certificate WHERE id = ? LIMIT 1');
+        $out->execute([$id]);
+        $cert = $out->fetch();
+        if ($cert) {
+            $cert['modules_covered'] = json_decode($cert['modules_covered'] ?? '[]', true);
+        }
+        echo json_encode($cert ?: []);
+    }
+
+    public static function deleteCertificate(int $id): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Admin permission required.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $db->prepare('DELETE FROM academic_certificate WHERE id = ?')->execute([$id]);
+        http_response_code(204);
+    }
+
     public static function downloadPdf(int $id): void {
         $user = self::getAuthenticatedUser();
         if (!$user) {

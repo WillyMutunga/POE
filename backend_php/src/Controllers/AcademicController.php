@@ -92,6 +92,21 @@ class AcademicController {
             'HEADWAY' => 'Headway Certificate',
         ];
 
+        // Group sessions by course_id
+        $sessionsByCourse = [];
+        try {
+            $sessRows = $db->query('SELECT * FROM academic_coursesession ORDER BY id ASC')->fetchAll() ?: [];
+            foreach ($sessRows as $sr) {
+                $sessionsByCourse[(int)$sr['course_id']][] = [
+                    'id' => (int)$sr['id'],
+                    'course' => (int)$sr['course_id'],
+                    'semester' => (int)$sr['semester_id'],
+                    'intake' => $sr['intake'],
+                    'is_active' => (bool)$sr['is_active'],
+                ];
+            }
+        } catch (\Throwable $e) {}
+
         // Group courses by school_id
         $coursesBySchool = [];
         foreach ($courses as $c) {
@@ -105,6 +120,7 @@ class AcademicController {
                 'level' => $c['level'] ?? 'LEVEL_6',
                 'level_display' => $levelDisplayMap[$c['level'] ?? ''] ?? ($c['level'] ?? 'Level 6'),
                 'semesters' => $semestersByCourse[$cId] ?? [],
+                'sessions' => $sessionsByCourse[$cId] ?? [],
                 'unassigned_units' => $unassignedUnitsByCourse[$cId] ?? []
             ];
         }
@@ -147,9 +163,24 @@ class AcademicController {
             $semsByCourse[(int)$sem['course_id']][] = $sem;
         }
 
+        $sessionsByCourse = [];
+        try {
+            $sessRows = $db->query('SELECT * FROM academic_coursesession ORDER BY id ASC')->fetchAll() ?: [];
+            foreach ($sessRows as $sr) {
+                $sessionsByCourse[(int)$sr['course_id']][] = [
+                    'id' => (int)$sr['id'],
+                    'course' => (int)$sr['course_id'],
+                    'semester' => (int)$sr['semester_id'],
+                    'intake' => $sr['intake'],
+                    'is_active' => (bool)$sr['is_active'],
+                ];
+            }
+        } catch (\Throwable $e) {}
+
         foreach ($courses as &$c) {
             $c['school'] = (int)($c['school_id'] ?? 0);
             $c['semesters'] = $semsByCourse[(int)$c['id']] ?? [];
+            $c['sessions'] = $sessionsByCourse[(int)$c['id']] ?? [];
         }
 
         echo json_encode($courses);
@@ -959,5 +990,186 @@ class AcademicController {
         $db = Database::getConnection();
         $db->prepare('DELETE FROM academic_graderange WHERE id = ? AND grading_system_id = ?')->execute([$rangeId, $systemId]);
         echo json_encode(['status' => 'success']);
+    }
+
+    public static function createExam(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        $unitId = (int)($_POST['unit'] ?? 0);
+        $title = trim($_POST['title'] ?? '');
+        if (!$unitId || !$title || empty($_FILES['exam_paper'])) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Unit, title, and exam paper file are required.']);
+            return;
+        }
+
+        $examPath = \App\Http\App::saveUpload($_FILES['exam_paper'], 'exams');
+        $schemePath = null;
+        if (!empty($_FILES['marking_scheme']) && ($_FILES['marking_scheme']['error'] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_OK) {
+            $schemePath = \App\Http\App::saveUpload($_FILES['marking_scheme'], 'exams');
+        }
+
+        $db = Database::getConnection();
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        $stmt = $db->prepare('INSERT INTO academic_examrepository (unit_id, instructor_id, title, exam_paper, marking_scheme, uploaded_at) VALUES (?, ?, ?, ?, ?, NOW())');
+        $stmt->execute([$unitId, $uid, $title, $examPath, $schemePath]);
+        $newId = (int)$db->lastInsertId();
+
+        http_response_code(201);
+        echo json_encode([
+            'id' => $newId,
+            'unit' => $unitId,
+            'title' => $title,
+            'exam_paper' => \App\Http\App::mediaUrl($examPath),
+            'marking_scheme' => \App\Http\App::mediaUrl($schemePath),
+        ]);
+    }
+
+    public static function createSession(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Admin permission required.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $courseId = (int)($input['course'] ?? 0);
+        $semesterId = (int)($input['semester'] ?? 0);
+        $intake = trim($input['intake'] ?? 'JANUARY');
+        $isActive = isset($input['is_active']) ? (int)(bool)$input['is_active'] : 1;
+
+        if (!$courseId || !$semesterId) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Course and semester are required.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $chk = $db->prepare('SELECT id FROM academic_coursesession WHERE course_id = ? AND intake = ? LIMIT 1');
+        $chk->execute([$courseId, $intake]);
+        $existing = $chk->fetch();
+
+        if ($existing) {
+            $db->prepare('UPDATE academic_coursesession SET semester_id = ?, is_active = ? WHERE id = ?')
+               ->execute([$semesterId, $isActive, $existing['id']]);
+            $sessionId = (int)$existing['id'];
+        } else {
+            $db->prepare('INSERT INTO academic_coursesession (course_id, semester_id, intake, is_active) VALUES (?, ?, ?, ?)')
+               ->execute([$courseId, $semesterId, $intake, $isActive]);
+            $sessionId = (int)$db->lastInsertId();
+        }
+
+        if ($isActive) {
+            $db->prepare("UPDATE users_user SET semester_id = ? WHERE role = 'STUDENT' AND course_id = ? AND intake = ?")
+               ->execute([$semesterId, $courseId, $intake]);
+        }
+
+        echo json_encode(['id' => $sessionId, 'course' => $courseId, 'semester' => $semesterId, 'intake' => $intake, 'is_active' => (bool)$isActive]);
+    }
+
+    public static function lockSession(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Admin permission required.']);
+            return;
+        }
+
+        $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
+        $courseId = (int)($input['course'] ?? 0);
+        $intake = trim($input['intake'] ?? '');
+
+        if (!$courseId || !$intake) {
+            http_response_code(400);
+            echo json_encode(['detail' => 'Course and intake are required.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $db->prepare('UPDATE academic_coursesession SET is_active = 0 WHERE course_id = ? AND intake = ?')->execute([$courseId, $intake]);
+        $db->prepare("UPDATE users_user SET semester_id = NULL WHERE role = 'STUDENT' AND course_id = ? AND intake = ?")->execute([$courseId, $intake]);
+
+        echo json_encode(['status' => 'locked', 'course' => $courseId, 'intake' => $intake]);
+    }
+
+    public static function provisionalResultsPdf(): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        $semesterId = (int)($_GET['semester_id'] ?? 0);
+        $studentId = !empty($_GET['student_id']) ? (int)$_GET['student_id'] : (int)($user['user_id'] ?? $user['id'] ?? 0);
+
+        if (!$semesterId || !$studentId) {
+            http_response_code(400);
+            echo json_encode(['error' => 'Semester and student are required.']);
+            return;
+        }
+
+        $stStmt = $db->prepare('SELECT u.*, c.name as course_name FROM users_user u LEFT JOIN academic_course c ON u.course_id = c.id WHERE u.id = ? LIMIT 1');
+        $stStmt->execute([$studentId]);
+        $student = $stStmt->fetch();
+
+        $semStmt = $db->prepare('SELECT * FROM academic_semester WHERE id = ? LIMIT 1');
+        $semStmt->execute([$semesterId]);
+        $semester = $semStmt->fetch();
+
+        if (!$student || !$semester) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Student or semester not found.']);
+            return;
+        }
+
+        // Fetch approved units for this semester & student marks
+        $sql = 'SELECT u.code, u.name, m.total_score, m.grade
+                FROM academic_unitregistration r
+                JOIN academic_unit u ON r.unit_id = u.id
+                LEFT JOIN academic_studentmark m ON m.unit_id = u.id AND m.student_id = r.student_id
+                WHERE r.student_id = ? AND r.status = "APPROVED" AND (r.semester_id = ? OR u.semester_id = ?)
+                ORDER BY u.code ASC';
+        $stmt = $db->prepare($sql);
+        $stmt->execute([$studentId, $semesterId, $semesterId]);
+        $rowsData = $stmt->fetchAll() ?: [];
+
+        if (empty($rowsData)) {
+            // Fallback to any marks recorded for units in this semester
+            $mStmt = $db->prepare('SELECT u.code, u.name, m.total_score, m.grade
+                                   FROM academic_studentmark m
+                                   JOIN academic_unit u ON m.unit_id = u.id
+                                   WHERE m.student_id = ? AND u.semester_id = ?
+                                   ORDER BY u.code ASC');
+            $mStmt->execute([$studentId, $semesterId]);
+            $rowsData = $mStmt->fetchAll() ?: [];
+        }
+
+        if (empty($rowsData)) {
+            http_response_code(404);
+            echo json_encode(['error' => 'No approved units registered or graded for this student in this semester.']);
+            return;
+        }
+
+        $pdfRows = [];
+        foreach ($rowsData as $r) {
+            $score = $r['total_score'] !== null ? number_format((float)$r['total_score'], 1) . '%' : 'Pending';
+            $grade = $r['grade'] ?: ($r['total_score'] !== null ? 'Graded' : 'Pending');
+            $pdfRows[] = [$r['code'], $r['name'], $score, $grade];
+        }
+
+        $studentName = trim(($student['first_name'] ?? '') . ' ' . ($student['last_name'] ?? '')) ?: $student['username'];
+        $regNo = $student['registration_number'] ?: $student['username'];
+        $subtitle = "Candidate: {$studentName} ({$regNo}) | {$student['course_name']} | {$semester['name']}";
+
+        $pdfBytes = \App\Utils\Pdf::table('Provisional Academic Transcript', $subtitle, ['Unit Code', 'Unit Name', 'Score', 'Grade'], $pdfRows);
+        \App\Http\App::sendFile($pdfBytes, "ProvisionalResults_{$regNo}.pdf", 'application/pdf', true);
     }
 }

@@ -107,8 +107,40 @@ switch (true) {
         \App\Controllers\AuthController::createUser();
         break;
 
+    case preg_match('#^/users/update/(\d+)$#', $uri, $m) && ($method === 'PATCH' || $method === 'PUT'):
+        \App\Controllers\AuthController::updateUser((int)$m[1]);
+        break;
+
+    case preg_match('#^/users/delete/(\d+)$#', $uri, $m) && $method === 'DELETE':
+        \App\Controllers\AuthController::deleteUser((int)$m[1]);
+        break;
+
+    case $uri === '/users/bulk-enroll' && $method === 'POST':
+        \App\Controllers\AuthController::bulkEnroll();
+        break;
+
+    case $uri === '/users/change-password' && ($method === 'PUT' || $method === 'POST'):
+        \App\Controllers\AuthController::changePassword();
+        break;
+
+    case $uri === '/users/password-reset' && $method === 'POST':
+        \App\Controllers\AuthController::requestPasswordReset();
+        break;
+
+    case $uri === '/users/password-reset/confirm' && $method === 'POST':
+        \App\Controllers\AuthController::confirmPasswordReset();
+        break;
+
     case $uri === '/users/export-students-pdf' && $method === 'GET':
         \App\Controllers\AuthController::exportStudentsPdf();
+        break;
+
+    case $uri === '/users/export-students' && $method === 'GET':
+        \App\Controllers\AuthController::exportStudentsCsv();
+        break;
+
+    case $uri === '/users/export-instructors-pdf' && $method === 'GET':
+        \App\Controllers\AuthController::exportInstructorsPdf();
         break;
 
     // Academic Routes - Schools, Courses, Semesters
@@ -254,9 +286,21 @@ switch (true) {
         \App\Controllers\AcademicController::rejectRegistration((int)$m[1]);
         break;
 
-    // Academic Routes - Exams & Grading
+    // Academic Routes - Sessions, Exams & Grading
+    case $uri === '/academic/sessions' && $method === 'POST':
+        \App\Controllers\AcademicController::createSession();
+        break;
+
+    case $uri === '/academic/sessions/lock_session' && $method === 'POST':
+        \App\Controllers\AcademicController::lockSession();
+        break;
+
     case $uri === '/academic/exams' && $method === 'GET':
         \App\Controllers\AcademicController::listExams();
+        break;
+
+    case $uri === '/academic/exams' && $method === 'POST':
+        \App\Controllers\AcademicController::createExam();
         break;
 
     case preg_match('#^/academic/exams/(\d+)$#', $uri, $m) && $method === 'DELETE':
@@ -289,6 +333,10 @@ switch (true) {
 
     case $uri === '/academic/student-marks/enter_marks' && $method === 'POST':
         \App\Controllers\AcademicController::enterMarks();
+        break;
+
+    case $uri === '/academic/student-marks/provisional_results_pdf' && $method === 'GET':
+        \App\Controllers\AcademicController::provisionalResultsPdf();
         break;
 
     // PoE Evidence & Portfolio Routes
@@ -357,8 +405,36 @@ switch (true) {
         \App\Controllers\ExamController::listOnlineExams();
         break;
 
+    case $uri === '/academic/online-exams' && $method === 'POST':
+        \App\Controllers\ExamController::createOnlineExam();
+        break;
+
     case preg_match('#^/academic/online-exams/(\d+)$#', $uri, $m) && $method === 'GET':
         \App\Controllers\ExamController::getExamDetails((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)$#', $uri, $m) && ($method === 'PUT' || $method === 'PATCH'):
+        \App\Controllers\ExamController::updateOnlineExam((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)$#', $uri, $m) && $method === 'DELETE':
+        \App\Controllers\ExamController::deleteOnlineExam((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/attendance$#', $uri, $m) && $method === 'GET':
+        \App\Controllers\ExamController::listAttendance((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/attendance$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\ExamController::addAttendance((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/remove-attendance$#', $uri, $m) && $method === 'DELETE':
+        \App\Controllers\ExamController::removeAttendance((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/online-exams/(\d+)/start$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\ExamController::startExam((int)$m[1]);
         break;
 
     case preg_match('#^/academic/online-exams/(\d+)/submit$#', $uri, $m) && $method === 'POST':
@@ -374,6 +450,10 @@ switch (true) {
         \App\Controllers\NotificationController::markAllRead();
         break;
 
+    case preg_match('#^/notifications/(\d+)$#', $uri, $m) && $method === 'GET':
+        \App\Controllers\NotificationController::get((int)$m[1]);
+        break;
+
     case preg_match('#^/notifications/(\d+)/mark_as_read$#', $uri, $m) && $method === 'POST':
         \App\Controllers\NotificationController::markRead((int)$m[1]);
         break;
@@ -383,8 +463,28 @@ switch (true) {
         \App\Controllers\CertificateController::listCertificates();
         break;
 
+    case $uri === '/academic/certificates' && $method === 'POST':
+        \App\Controllers\CertificateController::createCertificate();
+        break;
+
+    case preg_match('#^/academic/certificates/(\d+)$#', $uri, $m) && ($method === 'PUT' || $method === 'PATCH'):
+        \App\Controllers\CertificateController::updateCertificate((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/certificates/(\d+)$#', $uri, $m) && $method === 'DELETE':
+        \App\Controllers\CertificateController::deleteCertificate((int)$m[1]);
+        break;
+
     case $uri === '/academic/certificate-templates' && $method === 'GET':
         \App\Controllers\CertificateController::getTemplate();
+        break;
+
+    case $uri === '/academic/certificate-templates' && $method === 'POST':
+        \App\Controllers\CertificateController::saveTemplate();
+        break;
+
+    case preg_match('#^/academic/certificate-templates/(\d+)$#', $uri, $m) && ($method === 'PUT' || $method === 'PATCH'):
+        \App\Controllers\CertificateController::saveTemplate((int)$m[1]);
         break;
 
     case preg_match('#^/academic/certificates/(\d+)/download-pdf$#', $uri, $m) && $method === 'GET':
