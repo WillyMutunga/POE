@@ -32,6 +32,8 @@ class MediaController {
         }
 
         // Potential base directories to look into across different deployment layouts
+        $docRoot = rtrim($_SERVER['DOCUMENT_ROOT'] ?? '', '/\\');
+        $homeDir = dirname(__DIR__, 4);
         $baseDirs = [
             // 1. PHP public media / uploads (where new PHP uploads go)
             __DIR__ . '/../../public/media/',
@@ -44,17 +46,36 @@ class MediaController {
             dirname(__DIR__, 3) . '/backend/media/',
             dirname(__DIR__, 3) . '/poe/backend/media/',
             dirname(__DIR__, 3) . '/poe/media/',
-            // 4. Production absolute cPanel paths
+            // 4. Document root relative paths
+            $docRoot ? $docRoot . '/media/' : '',
+            $docRoot ? dirname($docRoot) . '/media/' : '',
+            $docRoot ? dirname($docRoot) . '/backend/media/' : '',
+            $docRoot ? dirname($docRoot) . '/poe_backend/media/' : '',
+            // 5. Production absolute cPanel paths
             '/home1/headwayc/poe.headwaycollege.ac.ke/media/',
             '/home1/headwayc/poe.headwaycollege.ac.ke/backend_php/public/media/',
             '/home1/headwayc/poe.headwaycollege.ac.ke/backend/media/',
             '/home1/headwayc/poe_backend/media/',
             '/home1/headwayc/backend/media/',
             '/home1/headwayc/media/',
-            // 5. Local development fallback
+            // 6. Local development fallback
             'C:/Users/hp/Desktop/POE/backend/media/',
             'C:/Users/hp/Desktop/POE/backend_php/public/media/',
         ];
+
+        // Dynamically discover any media/ directories under the account home directory
+        if ($homeDir && is_dir($homeDir)) {
+            $baseDirs[] = $homeDir . '/media/';
+            $discovered = array_merge(
+                glob($homeDir . '/*/media', GLOB_ONLYDIR) ?: [],
+                glob($homeDir . '/*/*/media', GLOB_ONLYDIR) ?: [],
+                glob($homeDir . '/*/*/*/media', GLOB_ONLYDIR) ?: []
+            );
+            foreach ($discovered as $d) {
+                $baseDirs[] = rtrim($d, '/') . '/';
+            }
+        }
+        $baseDirs = array_values(array_unique(array_filter($baseDirs)));
 
         $foundFile = null;
         foreach ($baseDirs as $dir) {
