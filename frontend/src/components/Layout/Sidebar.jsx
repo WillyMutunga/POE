@@ -157,22 +157,38 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
               <span>My Portfolios</span>
             </NavLink>
 
-            {hasPendingExams && (
-              <NavLink
-                to="/student/online-exams"
-                className={({ isActive }) => 
-                  `flex items-center gap-4 px-4 py-4 rounded-2xl font-bold transition-all ${
-                    isActive 
-                    ? 'bg-[#0000FE] text-white shadow-lg shadow-blue-100' 
-                    : 'bg-red-500/10 text-red-600 border border-red-500/20 hover:bg-red-500/20'
-                  }`
-                }
-              >
-                <FileText size={22} />
-                <span>Online Exams</span>
+            <NavLink
+              to="/student/notes"
+              className={({ isActive }) => 
+                `flex items-center gap-4 px-4 py-4 rounded-2xl font-bold transition-all ${
+                  isActive 
+                  ? 'bg-[#0000FE] text-white shadow-lg shadow-blue-100' 
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-[#0000FE]'
+                }`
+              }
+            >
+              <BookOpen size={22} />
+              <span>Study Notes</span>
+            </NavLink>
+
+            <NavLink
+              to="/student/online-exams"
+              className={({ isActive }) => 
+                `flex items-center gap-4 px-4 py-4 rounded-2xl font-bold transition-all ${
+                  isActive 
+                  ? 'bg-[#0000FE] text-white shadow-lg shadow-blue-100' 
+                  : hasPendingExams
+                    ? 'bg-red-500/10 text-red-600 border border-red-500/20 hover:bg-red-500/20'
+                    : 'text-slate-500 hover:bg-slate-50 hover:text-[#0000FE]'
+                }`
+              }
+            >
+              <FileText size={22} />
+              <span>Online Exams</span>
+              {hasPendingExams && (
                 <span className="ml-auto w-2 h-2 bg-red-500 rounded-full animate-ping"></span>
-              </NavLink>
-            )}
+              )}
+            </NavLink>
 
             {/* Collapsible Academics Section */}
             <div className="space-y-1">
