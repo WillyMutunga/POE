@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import api from '../../api';
 import { User, Users, Plus, Search, Filter, MoreVertical, ShieldCheck, Eye, EyeOff, RefreshCw, Key, Trash2, Download, FileText, ChevronRight, ChevronDown, CheckCircle } from 'lucide-react';
 
@@ -497,8 +498,8 @@ const UserManagement = () => {
   return (
     <div className="space-y-8">
       {/* Add User Modal */}
-      {isAdding && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
+      {isAdding && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
           <div className="min-h-full flex items-center justify-center py-8">
             <div className="bg-white rounded-[32px] w-full max-w-lg shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative">
               <div className="p-8 border-b border-slate-50 flex justify-between items-center sticky top-0 bg-white z-10 shadow-sm">
@@ -716,12 +717,13 @@ const UserManagement = () => {
               </form>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Edit Modal */}
-      {editingUser && (
-        <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm z-50 overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
+      {editingUser && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
           <div className="min-h-full flex items-center justify-center py-8">
             <div className="bg-white rounded-[32px] w-full max-w-md shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative">
               <div className="p-8 border-b border-slate-50 sticky top-0 bg-white z-10 shadow-sm">
@@ -1008,7 +1010,8 @@ const UserManagement = () => {
               </form>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       <div className="flex justify-between items-end">

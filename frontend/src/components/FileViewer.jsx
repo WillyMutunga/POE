@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, ExternalLink, Download, FileText, ZoomIn, ZoomOut, AlertCircle } from 'lucide-react';
 
 const getAbsoluteUrl = (fileUrl) => {
@@ -70,7 +71,7 @@ const FileViewer = ({ url, onClose, title }) => {
 
   const absoluteUrl = getAbsoluteUrl(url);
 
-  return (
+  return createPortal(
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 md:p-10 animate-in fade-in duration-300">
       <div className="absolute inset-0 bg-slate-900/90 backdrop-blur-md" onClick={onClose}></div>
       
@@ -259,7 +260,8 @@ const FileViewer = ({ url, onClose, title }) => {
           <p className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.2em]">POE Management System • Secure Evidence Viewer</p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
