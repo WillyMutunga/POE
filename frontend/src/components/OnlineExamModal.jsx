@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import api from '../api';
-import { Clock, CheckCircle, AlertTriangle, Award, X } from 'lucide-react';
+import { Clock, CheckCircle, AlertTriangle, Award, X, XCircle } from 'lucide-react';
 
 const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }) => {
   const [activeExam, setActiveExam] = useState(null);
@@ -71,8 +72,8 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
     }
   };
 
-  return (
-    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-50 flex items-center justify-center p-4 overflow-y-auto">
+  return createPortal(
+    <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md z-[100] flex items-center justify-center p-4 overflow-y-auto">
       <div className="bg-white rounded-[32px] w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         
         {/* Header */}
@@ -240,6 +241,46 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
                 </div>
               </div>
 
+              {examResult.missed_questions && examResult.missed_questions.length > 0 ? (
+                <div className="text-left space-y-4 max-w-2xl mx-auto pt-4">
+                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                    <h4 className="text-xs font-black uppercase tracking-widest text-slate-700">
+                      Missed Questions &amp; Correct Answers ({examResult.missed_questions.length})
+                    </h4>
+                  </div>
+                  <div className="space-y-3">
+                    {examResult.missed_questions.map((item, i) => (
+                      <div key={i} className="p-4 rounded-2xl border border-red-100 bg-red-50/40 space-y-2">
+                        <p className="text-xs font-black text-slate-800">
+                          <span className="text-red-500 mr-1.5">Q{item.question_number}:</span>
+                          {item.question_text}
+                        </p>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                          <div className="flex items-start gap-2 p-2.5 rounded-xl bg-white border border-red-100 text-red-700 font-bold">
+                            <XCircle size={14} className="shrink-0 mt-0.5 text-red-500" />
+                            <div>
+                              <span className="block text-[10px] uppercase tracking-wider text-red-400">Your Answer</span>
+                              <span>{item.your_answer}</span>
+                            </div>
+                          </div>
+                          <div className="flex items-start gap-2 p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                            <CheckCircle size={14} className="shrink-0 mt-0.5 text-emerald-600" />
+                            <div>
+                              <span className="block text-[10px] uppercase tracking-wider text-emerald-600">Correct Answer</span>
+                              <span>{item.correct_answer}</span>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : examResult.total_questions > 0 && (
+                <div className="max-w-sm mx-auto p-3 bg-emerald-50 border border-emerald-200 rounded-2xl text-emerald-700 font-black text-xs">
+                  Perfect score! You answered every question correctly.
+                </div>
+              )}
+
               <button
                 onClick={onClose}
                 className="px-8 py-3.5 bg-[#0000FE] hover:bg-blue-700 text-white font-black rounded-xl text-xs uppercase tracking-wider shadow-lg transition-all"
@@ -263,7 +304,8 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
         )}
 
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

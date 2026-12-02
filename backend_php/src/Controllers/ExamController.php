@@ -200,18 +200,45 @@ class ExamController {
         $totalQuestions = count($questions);
         $correctCount = 0;
 
+        $missedQuestions = [];
+
         foreach ($questions as $idx => $q) {
             $studentAnswer = $answers[(string)$idx] ?? $answers[$idx] ?? null;
+            $qText = $q['question_text'] ?? ($q['question'] ?? '');
+            $isCorrect = false;
+            $yourAnswerText = 'Not answered';
+            $correctAnswerText = '';
+
             if (($q['question_type'] ?? 'multiple_choice') === 'text') {
-                $expected = strtolower(trim((string)($q['correct_answer_text'] ?? '')));
-                $given = strtolower(trim((string)($studentAnswer ?? '')));
-                if ($expected !== '' && $given === $expected) {
-                    $correctCount++;
+                $expectedRaw = trim((string)($q['correct_answer_text'] ?? ''));
+                $givenRaw = trim((string)($studentAnswer ?? ''));
+                $correctAnswerText = $expectedRaw;
+                $yourAnswerText = $givenRaw !== '' ? $givenRaw : 'Not answered';
+                if ($expectedRaw !== '' && strtolower($givenRaw) === strtolower($expectedRaw)) {
+                    $isCorrect = true;
                 }
             } else {
-                if ($studentAnswer !== null && $studentAnswer !== '' && (int)$studentAnswer === (int)($q['correct_option_index'] ?? -1)) {
-                    $correctCount++;
+                $opts = is_array($q['options'] ?? null) ? $q['options'] : [];
+                $correctIdx = (int)($q['correct_option_index'] ?? -1);
+                $correctAnswerText = $opts[$correctIdx] ?? '';
+                if ($studentAnswer !== null && $studentAnswer !== '') {
+                    $givenIdx = (int)$studentAnswer;
+                    $yourAnswerText = $opts[$givenIdx] ?? 'Not answered';
+                    if ($givenIdx === $correctIdx) {
+                        $isCorrect = true;
+                    }
                 }
+            }
+
+            if ($isCorrect) {
+                $correctCount++;
+            } else {
+                $missedQuestions[] = [
+                    'question_number' => $idx + 1,
+                    'question_text' => $qText,
+                    'your_answer' => $yourAnswerText,
+                    'correct_answer' => $correctAnswerText,
+                ];
             }
         }
 
@@ -248,7 +275,8 @@ class ExamController {
             'status' => 'success',
             'score' => $score,
             'correct_count' => $correctCount,
-            'total_questions' => $totalQuestions
+            'total_questions' => $totalQuestions,
+            'missed_questions' => $missedQuestions
         ]);
     }
 
