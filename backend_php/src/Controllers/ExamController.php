@@ -202,8 +202,16 @@ class ExamController {
 
         foreach ($questions as $idx => $q) {
             $studentAnswer = $answers[(string)$idx] ?? $answers[$idx] ?? null;
-            if ($studentAnswer !== null && (int)$studentAnswer === (int)($q['correct_option_index'] ?? -1)) {
-                $correctCount++;
+            if (($q['question_type'] ?? 'multiple_choice') === 'text') {
+                $expected = strtolower(trim((string)($q['correct_answer_text'] ?? '')));
+                $given = strtolower(trim((string)($studentAnswer ?? '')));
+                if ($expected !== '' && $given === $expected) {
+                    $correctCount++;
+                }
+            } else {
+                if ($studentAnswer !== null && $studentAnswer !== '' && (int)$studentAnswer === (int)($q['correct_option_index'] ?? -1)) {
+                    $correctCount++;
+                }
             }
         }
 
@@ -478,6 +486,15 @@ class ExamController {
         }
 
         $db = Database::getConnection();
+        $examStmt = $db->prepare('SELECT id, title, class_name, duration_minutes, is_active, questions FROM academic_onlineexam WHERE id = ? LIMIT 1');
+        $examStmt->execute([$id]);
+        $exam = $examStmt->fetch();
+        if (!$exam || empty($exam['is_active'])) {
+            http_response_code(404);
+            echo json_encode(['error' => 'Online exam not found or is currently inactive.']);
+            return;
+        }
+
         $uStmt = $db->prepare('SELECT registration_number, username, email FROM users_user WHERE id = ? LIMIT 1');
         $uStmt->execute([(int)($user['user_id'] ?? $user['id'] ?? 0)]);
         $uRow = $uStmt->fetch() ?: [];
@@ -492,21 +509,51 @@ class ExamController {
         $att = null;
         if (!empty($identifiers)) {
             $ph = implode(',', array_fill(0, count($identifiers), 'LOWER(?)'));
-            $chk = $db->prepare("SELECT id, has_started, started_at, has_submitted FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(student_reg_no) IN ({$ph}) LIMIT 1");
+            $chk = $db->prepare("SELECT id, has_started, started_at, has_submitted FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(TRIM(student_reg_no)) IN ({$ph}) LIMIT 1");
             $chk->execute(array_merge([$id], $identifiers));
             $att = $chk->fetch();
         }
 
+        if ($att && !empty($att['has_submitted'])) {
+            http_response_code(400);
+            echo json_encode(['error' => 'You have already submitted this exam.']);
+            return;
+        }
+
+        $startedAtRaw = null;
         if ($att) {
-            if (!$att['has_started']) {
+            if (!$att['has_started'] || empty($att['started_at'])) {
                 $db->prepare('UPDATE academic_onlineexamattendance SET has_started = 1, started_at = NOW() WHERE id = ?')->execute([$att['id']]);
+                $startedAtRaw = date('c');
+            } else {
+                $ts = strtotime((string)$att['started_at']);
+                $startedAtRaw = $ts ? date('c', $ts) : date('c');
             }
         } else {
             $db->prepare('INSERT INTO academic_onlineexamattendance (exam_id, student_reg_no, has_started, started_at, has_submitted, answers) VALUES (?, ?, 1, NOW(), 0, "[]")')
                ->execute([$id, $regNo]);
+            $startedAtRaw = date('c');
         }
 
-        echo json_encode(['status' => 'started']);
+        $rawQuestions = json_decode($exam['questions'] ?? '[]', true) ?: [];
+        $safeQuestions = [];
+        foreach ($rawQuestions as $q) {
+            $safeQuestions[] = [
+                'question_text' => $q['question_text'] ?? ($q['question'] ?? ''),
+                'question_type' => $q['question_type'] ?? 'multiple_choice',
+                'options' => is_array($q['options'] ?? null) ? $q['options'] : [],
+            ];
+        }
+
+        echo json_encode([
+            'status' => 'started',
+            'exam_id' => (int)$exam['id'],
+            'title' => $exam['title'],
+            'class_name' => $exam['class_name'],
+            'duration_minutes' => (int)($exam['duration_minutes'] ?? 60),
+            'started_at' => $startedAtRaw,
+            'questions' => $safeQuestions,
+        ]);
     }
 
     public static function aiGenerateQuestions(): void {
