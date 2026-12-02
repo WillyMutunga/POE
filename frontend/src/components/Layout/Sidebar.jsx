@@ -49,6 +49,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
   const studentLinks = [
     { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { to: '/units', icon: BookOpen, label: 'My Units' },
+    { to: '/student/notes', icon: FileText, label: 'Study Notes' },
     { to: '/portfolios', icon: FileText, label: 'My Portfolios' },
     { to: '/profile', icon: User, label: 'Profile' },
   ];
@@ -58,6 +59,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
     { to: '/evaluation', icon: UserCheck, label: 'Evaluations' },
     { to: '/units-assigned', icon: BookOpen, label: 'My Units' },
     { to: '/instructor/short-courses', icon: BookOpen, label: 'Short Courses' },
+    { to: '/instructor/notes', icon: FileText, label: 'Study Notes' },
     { to: '/instructor/online-exams', icon: FileText, label: 'Online Exams' },
     { to: '/instructor/gradebook', icon: ClipboardList, label: 'Gradebook' },
     { to: '/instructor/exams', icon: FileText, label: 'Exam Repository' },
@@ -349,6 +351,21 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
             >
               <BookOpen size={22} />
               <span>Short Courses</span>
+            </NavLink>
+
+            {/* Study Notes */}
+            <NavLink
+              to="/instructor/notes"
+              className={({ isActive }) => 
+                `flex items-center gap-4 px-4 py-4 rounded-2xl font-bold transition-all ${
+                  isActive 
+                  ? 'bg-[#0000FE] text-white shadow-lg shadow-blue-100' 
+                  : 'text-slate-500 hover:bg-slate-50 hover:text-[#0000FE]'
+                }`
+              }
+            >
+              <FileText size={22} />
+              <span>Study Notes</span>
             </NavLink>
 
             {/* Portfolios List */}

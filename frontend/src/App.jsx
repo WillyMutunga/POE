@@ -43,6 +43,8 @@ import ForgotPassword from './pages/ForgotPassword';
 import ResetPassword from './pages/ResetPassword';
 import OnlineExams from './pages/admin/OnlineExams';
 import ShortCourses from './pages/instructor/ShortCourses';
+import StudyNotes from './pages/instructor/StudyNotes';
+import StudentNotes from './pages/student/StudentNotes';
 import Certificates from './pages/admin/Certificates';
 
 
@@ -372,6 +374,26 @@ function App() {
               <ProtectedRoute allowedRoles={['INSTRUCTOR', 'ADMIN']}>
                 <DashboardLayout>
                   <OnlineExams />
+                </DashboardLayout>
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/instructor/notes" 
+            element={
+              <ProtectedRoute allowedRoles={['INSTRUCTOR', 'ADMIN']}>
+                <DashboardLayout>
+                  <StudyNotes />
+                </DashboardLayout>
+              </ProtectedRoute>
+            } 
+          />
+          <Route 
+            path="/student/notes" 
+            element={
+              <ProtectedRoute allowedRoles={['STUDENT']}>
+                <DashboardLayout>
+                  <StudentNotes />
                 </DashboardLayout>
               </ProtectedRoute>
             } 

@@ -478,6 +478,39 @@ switch (true) {
         \App\Controllers\ExamController::submitExam((int)$m[1]);
         break;
 
+    // Study Notes Routes (AI Humanized & PDF Modularization)
+    case $uri === '/academic/notes/ai-generate' && $method === 'POST':
+        \App\Controllers\NotesController::aiGenerateNotes();
+        break;
+
+    case $uri === '/academic/notes/upload-pdf' && $method === 'POST':
+        \App\Controllers\NotesController::uploadPdfNotes();
+        break;
+
+    case $uri === '/academic/notes' && $method === 'GET':
+        \App\Controllers\NotesController::listNotes();
+        break;
+
+    case $uri === '/academic/notes' && $method === 'POST':
+        \App\Controllers\NotesController::createNote();
+        break;
+
+    case preg_match('#^/academic/notes/(\d+)$#', $uri, $m) && $method === 'GET':
+        \App\Controllers\NotesController::getNote((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/notes/(\d+)$#', $uri, $m) && ($method === 'PUT' || $method === 'PATCH'):
+        \App\Controllers\NotesController::updateNote((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/notes/(\d+)$#', $uri, $m) && $method === 'DELETE':
+        \App\Controllers\NotesController::deleteNote((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/notes/(\d+)/progress$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\NotesController::toggleSectionProgress((int)$m[1]);
+        break;
+
     // Notifications Routes
     case $uri === '/notifications' && $method === 'GET':
         \App\Controllers\NotificationController::list();
