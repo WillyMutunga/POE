@@ -134,9 +134,12 @@ class ExamController {
                   AND (
                     e.course_id = ?
                     OR e.course_id IN (SELECT course_id FROM academic_shortcourse_enrollment WHERE student_id = ?)
-                    OR e.id IN (SELECT exam_id FROM academic_onlineexamattendance WHERE LOWER(student_reg_no) IN ({$placeholders}))
+                    OR e.id IN (SELECT exam_id FROM academic_onlineexamattendance WHERE LOWER(TRIM(student_reg_no)) IN ({$placeholders}))
                   )
-                  AND e.id NOT IN (SELECT exam_id FROM academic_onlineexamattendance WHERE LOWER(student_reg_no) IN ({$placeholders}) AND has_submitted = 1)
+                  AND NOT EXISTS (
+                    SELECT 1 FROM academic_onlineexamattendance a
+                    WHERE a.exam_id = e.id AND LOWER(TRIM(a.student_reg_no)) IN ({$placeholders}) AND a.has_submitted = 1
+                  )
                 ORDER BY e.id DESC";
         $params = array_merge([$courseId, $uid], $identifiers, $identifiers);
         $stmt = $db->prepare($sql);
@@ -144,6 +147,10 @@ class ExamController {
         $rows = $stmt->fetchAll() ?: [];
         foreach ($rows as &$r) {
             $r['id'] = (int)$r['id'];
+            $r['exam'] = (int)$r['id'];
+            $r['exam_title'] = $r['title'];
+            $r['exam_class'] = $r['class_name'] ?: ($r['course_name'] ?? 'Online Exam');
+            $r['exam_duration'] = (int)($r['duration_minutes'] ?? 60);
             $r['course'] = !empty($r['course_id']) ? (int)$r['course_id'] : null;
             $r['duration_minutes'] = (int)($r['duration_minutes'] ?? 60);
             $r['is_active'] = (bool)($r['is_active'] ?? true);
@@ -390,9 +397,13 @@ class ExamController {
             }
         }
 
+        $examTitleStmt = $db->prepare('SELECT title FROM academic_onlineexam WHERE id = ? LIMIT 1');
+        $examTitleStmt->execute([$id]);
+        $examTitle = $examTitleStmt->fetchColumn() ?: 'Online Exam';
+
         foreach ($regNos as $ident) {
             // Resolve by registration number, email, or username if user exists
-            $uStmt = $db->prepare('SELECT registration_number, email, username FROM users_user WHERE LOWER(registration_number) = LOWER(?) OR LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?) LIMIT 1');
+            $uStmt = $db->prepare('SELECT id, registration_number, email, username FROM users_user WHERE LOWER(registration_number) = LOWER(?) OR LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?) LIMIT 1');
             $uStmt->execute([$ident, $ident, $ident]);
             $uRow = $uStmt->fetch();
 
@@ -409,11 +420,25 @@ class ExamController {
             }
 
             $ph = implode(',', array_fill(0, count($checkVals), 'LOWER(?)'));
-            $chk = $db->prepare("SELECT id FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(student_reg_no) IN ({$ph}) LIMIT 1");
+            $chk = $db->prepare("SELECT id FROM academic_onlineexamattendance WHERE exam_id = ? AND LOWER(TRIM(student_reg_no)) IN ({$ph}) LIMIT 1");
             $chk->execute(array_merge([$id], $checkVals));
             if (!$chk->fetch()) {
                 $db->prepare('INSERT INTO academic_onlineexamattendance (exam_id, student_reg_no, has_started, has_submitted, answers) VALUES (?, ?, 0, 0, "[]")')
                    ->execute([$id, $storeVal]);
+
+                if ($uRow && !empty($uRow['id'])) {
+                    try {
+                        $db->prepare('INSERT INTO notifications_notification (user_id, title, message, notification_type, is_read, target_url, action_text, created_at) VALUES (?, ?, ?, ?, 0, ?, ?, NOW())')
+                           ->execute([
+                               (int)$uRow['id'],
+                               'New Online Exam Assigned',
+                               "You have been assigned to take the online exam: {$examTitle}.",
+                               'INFO',
+                               '/dashboard',
+                               'Start Exam Now',
+                           ]);
+                    } catch (\Throwable $e) {}
+                }
             }
         }
 
