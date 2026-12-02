@@ -483,10 +483,22 @@ class AuthController {
             $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
             $db = Database::getConnection();
 
+            try {
+                $db->exec("UPDATE users_user SET cdacc_registration_number = NULL WHERE cdacc_registration_number = ''");
+            } catch (\Throwable $e) {}
+
             $fields = [];
             $params = [];
-            if (array_key_exists('registration_number', $input)) { $fields[] = 'registration_number = ?'; $params[] = $input['registration_number'] !== '' ? trim($input['registration_number']) : null; }
-            if (array_key_exists('cdacc_registration_number', $input)) { $fields[] = 'cdacc_registration_number = ?'; $params[] = $input['cdacc_registration_number'] !== '' ? trim($input['cdacc_registration_number']) : null; }
+            if (array_key_exists('registration_number', $input)) {
+                $regTrim = trim((string)($input['registration_number'] ?? ''));
+                $fields[] = 'registration_number = ?';
+                $params[] = $regTrim !== '' ? $regTrim : null;
+            }
+            if (array_key_exists('cdacc_registration_number', $input)) {
+                $cdaccTrim = trim((string)($input['cdacc_registration_number'] ?? ''));
+                $fields[] = 'cdacc_registration_number = ?';
+                $params[] = $cdaccTrim !== '' ? $cdaccTrim : null;
+            }
             if (isset($input['role'])) { $fields[] = 'role = ?'; $params[] = trim($input['role']); }
             if (array_key_exists('course', $input)) { $fields[] = 'course_id = ?'; $params[] = !empty($input['course']) ? (int)$input['course'] : null; }
             if (array_key_exists('semester', $input)) { $fields[] = 'semester_id = ?'; $params[] = !empty($input['semester']) ? (int)$input['semester'] : null; }
