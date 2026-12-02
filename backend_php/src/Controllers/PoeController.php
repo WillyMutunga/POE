@@ -261,7 +261,8 @@ class PoeController {
             return;
         }
 
-        if (empty($_POST) && empty($_FILES) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
+        $contentType = strtolower($_SERVER['CONTENT_TYPE'] ?? '');
+        if (str_contains($contentType, 'multipart/form-data') && empty($_POST) && empty($_FILES) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
             http_response_code(413);
             echo json_encode(['detail' => 'Uploaded file is too large for the server POST limit.']);
             return;
@@ -327,7 +328,8 @@ class PoeController {
             return;
         }
 
-        if (empty($_POST) && empty($_FILES) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
+        $contentType = strtolower($_SERVER['CONTENT_TYPE'] ?? '');
+        if (str_contains($contentType, 'multipart/form-data') && empty($_POST) && empty($_FILES) && ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0)) {
             http_response_code(413);
             echo json_encode(['detail' => 'Chunk exceeds server POST limit.']);
             return;
