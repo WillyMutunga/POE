@@ -431,10 +431,11 @@ class AuthController {
             $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
             $username = trim($input['username'] ?? '');
             $regNo = trim($input['registration_number'] ?? '');
-            $password = $input['password'] ?? 'Student@123';
+            $cdaccRegNo = trim($input['cdacc_registration_number'] ?? '') ?: null;
             $role = $input['role'] ?? 'STUDENT';
             $courseId = !empty($input['course']) ? (int)$input['course'] : (!empty($input['course_id']) ? (int)$input['course_id'] : null);
-            $email = trim($input['email'] ?? ($username ? "{$username}@headwaycollege.ac.ke" : ''));
+            $semesterId = !empty($input['semester']) ? (int)$input['semester'] : (!empty($input['semester_id']) ? (int)$input['semester_id'] : null);
+            $intake = trim($input['intake'] ?? 'JANUARY') ?: 'JANUARY';
             $firstName = trim($input['first_name'] ?? '');
             $lastName = trim($input['last_name'] ?? '');
 
@@ -446,13 +447,15 @@ class AuthController {
 
             if (!$username) $username = $regNo;
             if (!$regNo) $regNo = $username;
+            $email = trim($input['email'] ?? '') ?: "{$username}@headwaycollege.ac.ke";
+            $password = !empty($input['password']) ? $input['password'] : ($regNo ?: $username);
 
             $db = Database::getConnection();
             $hash = \App\Auth\DjangoPasswordHasher::make($password);
 
-            $stmt = $db->prepare('INSERT INTO users_user (username, registration_number, email, password, role, course_id, first_name, last_name, is_active, is_staff, is_superuser, date_joined) 
-                                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, NOW())');
-            $stmt->execute([$username, $regNo, $email, $hash, $role, $courseId, $firstName, $lastName]);
+            $stmt = $db->prepare('INSERT INTO users_user (username, registration_number, cdacc_registration_number, email, password, role, course_id, semester_id, intake, first_name, last_name, is_active, is_staff, is_superuser, date_joined) 
+                                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, 0, NOW())');
+            $stmt->execute([$username, $regNo, $cdaccRegNo, $email, $hash, $role, $courseId, $semesterId, $intake, $firstName, $lastName]);
             $newId = (int)$db->lastInsertId();
 
             http_response_code(201);

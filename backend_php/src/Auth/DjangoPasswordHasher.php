@@ -49,4 +49,8 @@ class DjangoPasswordHasher {
         $hash = hash_pbkdf2('sha256', $password, $salt, $iterations, 32, true);
         return "pbkdf2_sha256\${$iterations}\${$salt}\$" . base64_encode($hash);
     }
+
+    public static function make(string $password, int $iterations = 260000): string {
+        return self::makePassword($password, $iterations);
+    }
 }
