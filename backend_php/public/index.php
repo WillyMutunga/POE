@@ -511,6 +511,10 @@ switch (true) {
         \App\Controllers\NotesController::toggleSectionProgress((int)$m[1]);
         break;
 
+    case preg_match('#^/academic/notes/(\d+)/student-progress$#', $uri, $m) && $method === 'GET':
+        \App\Controllers\NotesController::getNoteStudentProgress((int)$m[1]);
+        break;
+
     // Notifications Routes
     case $uri === '/notifications' && $method === 'GET':
         \App\Controllers\NotificationController::list();

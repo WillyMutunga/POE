@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import api from '../../api';
 import { useAuth } from '../../context/AuthContext';
 import {
-  BookOpen, Plus, Sparkles, FileUp, Trash2, Edit3, Save, X, Loader2, CheckCircle2, Layers
+  BookOpen, Plus, Sparkles, FileUp, Trash2, Edit3, Save, X, Loader2, CheckCircle2, Layers, Users, Printer, Search
 } from 'lucide-react';
 
 const StudyNotes = () => {
@@ -35,6 +35,10 @@ const StudyNotes = () => {
   const [pdfFile, setPdfFile] = useState(null);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
+  const [progressModal, setProgressModal] = useState(null);
+  const [loadingProgress, setLoadingProgress] = useState(false);
 
   useEffect(() => {
     fetchNotes();
@@ -223,6 +227,69 @@ const StudyNotes = () => {
     setSections(prev => prev.map((s, i) => (i === idx ? { ...s, [field]: val } : s)));
   };
 
+  const handleOpenProgress = async (note) => {
+    setProgressModal({ note_title: note.title, total_sections: note.total_sections, students: [] });
+    setLoadingProgress(true);
+    try {
+      const res = await api.get(`/academic/notes/${note.id}/student-progress/`);
+      setProgressModal(res.data);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to load student progress.');
+      setProgressModal(null);
+    } finally {
+      setLoadingProgress(false);
+    }
+  };
+
+  const escapeHtml = (str) => String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const handlePrintNote = async (note) => {
+    try {
+      const res = await api.get(`/academic/notes/${note.id}/`);
+      const full = res.data;
+      const win = window.open('', '_blank', 'width=960,height=1050');
+      if (!win) {
+        alert('Please allow pop-ups to print or save as PDF.');
+        return;
+      }
+      const logoUrl = `${window.location.origin}/logo.png`;
+      const groups = [];
+      const map = {};
+      (full.sections || []).forEach(sec => {
+        const mod = sec.module_title || 'Module 1';
+        if (!map[mod]) { map[mod] = { module_title: mod, items: [] }; groups.push(map[mod]); }
+        map[mod].items.push(sec);
+      });
+      const bodyHtml = groups.map((mod, mIdx) => {
+        const secsHtml = mod.items.map((sec, sIdx) => `
+          <div class="sec">
+            <h4>${mIdx + 1}.${sIdx + 1} ${escapeHtml(sec.section_title)}</h4>
+            <div class="content">${escapeHtml(sec.content).replace(/\n/g, '<br/>')}</div>
+          </div>
+        `).join('');
+        return `<div class="mod"><h3>Module ${mIdx + 1}: ${escapeHtml(mod.module_title)}</h3>${secsHtml}</div>`;
+      }).join('');
+      win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8" /><title>${escapeHtml(full.title)}</title><style>@page{size:A4;margin:16mm 15mm;}body{font-family:'Segoe UI',Arial,sans-serif;color:#1e293b;margin:0;padding:20px;font-size:12px;line-height:1.6;}.toolbar{display:flex;justify-content:flex-end;margin-bottom:16px;}.btn{background:#0000FE;color:#fff;border:none;padding:10px 18px;border-radius:8px;font-weight:700;cursor:pointer;}.header{display:flex;align-items:center;gap:16px;border-bottom:3px double #0000FE;padding-bottom:12px;margin-bottom:16px;}.header img{width:58px;height:58px;object-fit:contain;}.header h1{margin:0;font-size:17px;color:#0000FE;text-transform:uppercase;}.header p{margin:2px 0 0;font-size:11px;color:#475569;}.title-box{background:#f8fafc;border:1px solid #cbd5e1;padding:10px 14px;border-radius:6px;margin-bottom:16px;}.title-box h2{margin:0;font-size:15px;}.mod h3{color:#0000FE;border-bottom:1px solid #cbd5e1;padding-bottom:4px;font-size:14px;}.sec{margin:10px 0 14px;page-break-inside:avoid;}.sec h4{margin:0 0 4px;font-size:13px;}@media print{.toolbar{display:none!important;}body{padding:0;}}</style></head><body><div class="toolbar"><button class="btn" onclick="window.print()">Print / Save as PDF</button></div><div class="header"><img src="${logoUrl}" alt="Logo" onerror="this.style.display='none'" /><div><h1>HEADWAY COLLEGE OF PROFESSIONAL STUDIES</h1><p>Learning for Global Relevance &bull; Modularized Study Guide</p></div></div><div class="title-box"><h2>${escapeHtml(full.title)}</h2><p style="margin:4px 0 0;font-size:11px;color:#475569;">${escapeHtml([full.course_name, full.semester_name, full.unit_name].filter(Boolean).join(' • ') || 'Study Guide')}</p></div>${bodyHtml}</body></html>`);
+      win.document.close();
+    } catch (err) {
+      alert('Failed to load study guide for printing.');
+    }
+  };
+
+  const courseOptions = Array.from(new Set(notes.map(n => n.course_name).filter(Boolean)));
+  const filteredNotes = notes.filter(n => {
+    const matchesSearch = !searchTerm.trim() ||
+      n.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (n.unit_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (n.course_name || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCourse = !courseFilter || n.course_name === courseFilter;
+    return matchesSearch && matchesCourse;
+  });
+
   return (
     <div className="space-y-8 animate-in fade-in duration-500 pb-20">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -246,19 +313,44 @@ const StudyNotes = () => {
         </div>
       )}
 
+      {notes.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px] max-w-sm">
+            <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Search study notes, courses, or units..."
+              className="w-full pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-[#0000FE]"
+            />
+          </div>
+          {courseOptions.length > 0 && (
+            <select
+              value={courseFilter}
+              onChange={(e) => setCourseFilter(e.target.value)}
+              className="px-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+            >
+              <option value="">All Courses</option>
+              {courseOptions.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <div className="flex justify-center py-20">
           <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-[#0000FE]"></div>
         </div>
-      ) : notes.length === 0 ? (
+      ) : filteredNotes.length === 0 ? (
         <div className="bg-white border border-slate-100 rounded-[28px] p-14 text-center space-y-3">
           <BookOpen size={36} className="mx-auto text-slate-300" />
-          <h2 className="text-lg font-black text-slate-700">No Study Notes Yet</h2>
+          <h2 className="text-lg font-black text-slate-700">No Study Notes Found</h2>
           <p className="text-xs font-bold text-slate-400">Create your first AI-humanized or PDF-modularized notes for students.</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {notes.map((n) => (
+          {filteredNotes.map((n) => (
             <div key={n.id} className="bg-white border border-slate-100 rounded-[28px] p-6 shadow-sm flex flex-col justify-between space-y-6">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -281,21 +373,38 @@ const StudyNotes = () => {
                   {n.total_sections} Sections
                 </p>
               </div>
-              <div className="pt-4 border-t border-slate-100 flex justify-end gap-2">
+              <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2">
                 <button
-                  onClick={() => handleOpenEdit(n)}
-                  className="px-4 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs rounded-xl flex items-center gap-1.5"
+                  onClick={() => handleOpenProgress(n)}
+                  className="px-3 py-2 bg-slate-50 hover:bg-slate-100 text-slate-700 font-black text-xs rounded-xl flex items-center gap-1.5"
+                  title="View Student Reading Progress"
                 >
-                  <Edit3 size={13} />
-                  Edit
+                  <Users size={13} />
+                  Progress
                 </button>
-                <button
-                  onClick={() => handleDelete(n.id)}
-                  className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-xl"
-                  title="Delete"
-                >
-                  <Trash2 size={14} />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => handlePrintNote(n)}
+                    className="p-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl"
+                    title="Print / Save Study Guide"
+                  >
+                    <Printer size={14} />
+                  </button>
+                  <button
+                    onClick={() => handleOpenEdit(n)}
+                    className="px-3 py-2 bg-blue-50 hover:bg-blue-100 text-blue-700 font-black text-xs rounded-xl flex items-center gap-1.5"
+                  >
+                    <Edit3 size={13} />
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => handleDelete(n.id)}
+                    className="p-2 bg-red-50 hover:bg-red-100 text-red-500 rounded-xl"
+                    title="Delete"
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -563,6 +672,68 @@ const StudyNotes = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* Student Reading Progress Modal */}
+      {progressModal && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-[32px] w-full max-w-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88vh]">
+            <div className="p-6 sm:p-8 border-b border-slate-100 flex justify-between items-center">
+              <div>
+                <h2 className="text-xl font-black text-slate-800">Student Reading Progress</h2>
+                <p className="text-xs font-bold text-slate-500 mt-0.5">{progressModal.note_title} &bull; {progressModal.total_sections} Sections</p>
+              </div>
+              <button onClick={() => setProgressModal(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6 sm:p-8">
+              {loadingProgress ? (
+                <div className="flex justify-center py-12">
+                  <div className="animate-spin rounded-full h-8 w-8 border-t-2 border-b-2 border-[#0000FE]"></div>
+                </div>
+              ) : (progressModal.students || []).length === 0 ? (
+                <div className="p-10 text-center bg-slate-50 rounded-2xl border border-slate-100 text-xs font-bold text-slate-400">
+                  No enrolled students found for this study guide yet.
+                </div>
+              ) : (
+                <div className="border border-slate-100 rounded-2xl overflow-hidden">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase text-slate-400">
+                        <th className="px-5 py-3.5">Student</th>
+                        <th className="px-5 py-3.5">Reg No / Email</th>
+                        <th className="px-5 py-3.5">Sections</th>
+                        <th className="px-5 py-3.5 w-44">Progress</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {progressModal.students.map((st) => (
+                        <tr key={st.id} className="hover:bg-slate-50/50">
+                          <td className="px-5 py-3.5 font-black text-slate-800">{st.name}</td>
+                          <td className="px-5 py-3.5 font-mono text-slate-500">{st.registration_number || st.email}</td>
+                          <td className="px-5 py-3.5 font-bold text-slate-600">{st.completed_sections} / {st.total_sections}</td>
+                          <td className="px-5 py-3.5">
+                            <div className="flex items-center gap-2">
+                              <div className="flex-1 h-2 bg-slate-100 rounded-full overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full ${st.progress_percent === 100 ? 'bg-emerald-500' : 'bg-[#0000FE]'}`}
+                                  style={{ width: `${st.progress_percent}%` }}
+                                />
+                              </div>
+                              <span className="font-black text-slate-700 w-9 text-right">{st.progress_percent}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         </div>,
         document.body

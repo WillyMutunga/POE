@@ -37,9 +37,17 @@ class NotesController {
             module_title VARCHAR(255) NOT NULL,
             section_title VARCHAR(255) NOT NULL,
             content LONGTEXT NOT NULL,
+            quiz_json LONGTEXT NULL,
             sort_order INT NOT NULL DEFAULT 0,
             INDEX idx_note_sort (note_id, sort_order)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
+        try {
+            $cols = $db->query('SHOW COLUMNS FROM academic_studynote_section')->fetchAll(PDO::FETCH_COLUMN);
+            if (!in_array('quiz_json', $cols, true)) {
+                $db->exec('ALTER TABLE academic_studynote_section ADD COLUMN quiz_json LONGTEXT NULL');
+            }
+        } catch (\Throwable $e) {}
 
         $db->exec("CREATE TABLE IF NOT EXISTS academic_studynote_progress (
             id INT AUTO_INCREMENT PRIMARY KEY,
@@ -189,6 +197,8 @@ class NotesController {
             $sec['id'] = (int)$sec['id'];
             $sec['note_id'] = (int)$sec['note_id'];
             $sec['sort_order'] = (int)$sec['sort_order'];
+            $sec['quiz'] = !empty($sec['quiz_json']) ? (json_decode($sec['quiz_json'], true) ?: null) : null;
+            unset($sec['quiz_json']);
         }
 
         $pStmt = $db->prepare('SELECT section_id FROM academic_studynote_progress WHERE note_id = ? AND student_id = ?');
@@ -197,6 +207,19 @@ class NotesController {
 
         $total = count($sections);
         $completedCount = count($completedIds);
+
+        $linkedExam = null;
+        try {
+            if (!empty($note['unit_id'])) {
+                $exStmt = $db->prepare('SELECT id, title FROM academic_onlineexam WHERE is_active = 1 AND unit_id = ? ORDER BY id DESC LIMIT 1');
+                $exStmt->execute([(int)$note['unit_id']]);
+                $linkedExam = $exStmt->fetch() ?: null;
+            } elseif (!empty($note['course_id'])) {
+                $exStmt = $db->prepare('SELECT id, title FROM academic_onlineexam WHERE is_active = 1 AND course_id = ? ORDER BY id DESC LIMIT 1');
+                $exStmt->execute([(int)$note['course_id']]);
+                $linkedExam = $exStmt->fetch() ?: null;
+            }
+        } catch (\Throwable $e) {}
 
         $note['id'] = (int)$note['id'];
         $note['course'] = !empty($note['course_id']) ? (int)$note['course_id'] : null;
@@ -208,6 +231,7 @@ class NotesController {
         $note['total_sections'] = $total;
         $note['completed_sections'] = $completedCount;
         $note['progress_percent'] = $total > 0 ? (int)round(($completedCount / $total) * 100) : 0;
+        $note['linked_exam'] = $linkedExam ? ['id' => (int)$linkedExam['id'], 'title' => $linkedExam['title']] : null;
 
         echo json_encode($note);
     }
@@ -248,13 +272,14 @@ class NotesController {
             $stmt->execute([$title, $description, $courseId, $semesterId, $unitId, $uid, $sourceType, $sourcePdfPath, $isPublished]);
             $noteId = (int)$db->lastInsertId();
 
-            $insSec = $db->prepare('INSERT INTO academic_studynote_section (note_id, module_title, section_title, content, sort_order) VALUES (?, ?, ?, ?, ?)');
+            $insSec = $db->prepare('INSERT INTO academic_studynote_section (note_id, module_title, section_title, content, quiz_json, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
             foreach ($sections as $idx => $sec) {
                 $modTitle = trim((string)($sec['module_title'] ?? 'Module 1')) ?: 'Module 1';
                 $secTitle = trim((string)($sec['section_title'] ?? ('Section ' . ($idx + 1))));
                 $content = trim((string)($sec['content'] ?? ''));
+                $quizJson = !empty($sec['quiz']) ? json_encode($sec['quiz']) : null;
                 if ($secTitle === '' && $content === '') continue;
-                $insSec->execute([$noteId, $modTitle, $secTitle, $content, $idx]);
+                $insSec->execute([$noteId, $modTitle, $secTitle, $content, $quizJson, $idx]);
             }
 
             $db->commit();
@@ -303,13 +328,14 @@ class NotesController {
 
             if (isset($input['sections']) && is_array($input['sections'])) {
                 $db->prepare('DELETE FROM academic_studynote_section WHERE note_id = ?')->execute([$id]);
-                $insSec = $db->prepare('INSERT INTO academic_studynote_section (note_id, module_title, section_title, content, sort_order) VALUES (?, ?, ?, ?, ?)');
+                $insSec = $db->prepare('INSERT INTO academic_studynote_section (note_id, module_title, section_title, content, quiz_json, sort_order) VALUES (?, ?, ?, ?, ?, ?)');
                 foreach ($input['sections'] as $idx => $sec) {
                     $modTitle = trim((string)($sec['module_title'] ?? 'Module 1')) ?: 'Module 1';
                     $secTitle = trim((string)($sec['section_title'] ?? ('Section ' . ($idx + 1))));
                     $content = trim((string)($sec['content'] ?? ''));
+                    $quizJson = !empty($sec['quiz']) ? json_encode($sec['quiz']) : null;
                     if ($secTitle === '' && $content === '') continue;
-                    $insSec->execute([$id, $modTitle, $secTitle, $content, $idx]);
+                    $insSec->execute([$id, $modTitle, $secTitle, $content, $quizJson, $idx]);
                 }
             }
 
@@ -387,6 +413,61 @@ class NotesController {
         ]);
     }
 
+    public static function getNoteStudentProgress(int $id): void {
+        $user = self::getAuthenticatedUser();
+        $db = Database::getConnection();
+        self::ensureNotesSchema($db);
+
+        if (!self::canManageNote($user, $db, $id)) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Permission required to view student progress.']);
+            return;
+        }
+
+        $noteStmt = $db->prepare('SELECT id, title, course_id, semester_id, unit_id FROM academic_studynote WHERE id = ? LIMIT 1');
+        $noteStmt->execute([$id]);
+        $note = $noteStmt->fetch();
+        if (!$note) {
+            http_response_code(404);
+            echo json_encode(['detail' => 'Study note not found.']);
+            return;
+        }
+
+        $totalStmt = $db->prepare('SELECT COUNT(*) FROM academic_studynote_section WHERE note_id = ?');
+        $totalStmt->execute([$id]);
+        $totalSections = (int)$totalStmt->fetchColumn();
+
+        $courseId = !empty($note['course_id']) ? (int)$note['course_id'] : 0;
+        $semesterId = !empty($note['semester_id']) ? (int)$note['semester_id'] : null;
+        $unitId = !empty($note['unit_id']) ? (int)$note['unit_id'] : 0;
+
+        $sql = "SELECT DISTINCT u.id, u.first_name, u.last_name, u.username, u.registration_number, u.email,
+                       (SELECT COUNT(*) FROM academic_studynote_progress p WHERE p.note_id = ? AND p.student_id = u.id) as completed_sections,
+                       (SELECT MAX(p.completed_at) FROM academic_studynote_progress p WHERE p.note_id = ? AND p.student_id = u.id) as last_read_at
+                FROM users_user u
+                WHERE u.role = 'STUDENT' AND (
+                    u.id IN (SELECT student_id FROM academic_studynote_progress WHERE note_id = ?)
+                    OR (? > 0 AND u.id IN (SELECT student_id FROM academic_unitregistration WHERE unit_id = ?))
+                    OR (? > 0 AND u.id IN (SELECT student_id FROM academic_shortcourse_enrollment WHERE course_id = ?))
+                    OR (? > 0 AND u.course_id = ? AND (? IS NULL OR u.semester_id = ?))
+                )
+                ORDER BY completed_sections DESC, u.first_name ASC";
+        $stmt = $db->prepare($sql);
+        $stmt->execute([$id, $id, $id, $unitId, $unitId, $courseId, $courseId, $courseId, $courseId, $semesterId, $semesterId ?: 0]);
+        $rows = $stmt->fetchAll() ?: [];
+
+        foreach ($rows as &$r) {
+            $r['id'] = (int)$r['id'];
+            $r['name'] = trim(($r['first_name'] ?? '') . ' ' . ($r['last_name'] ?? '')) ?: ($r['username'] ?? '');
+            $comp = (int)($r['completed_sections'] ?? 0);
+            $r['completed_sections'] = $comp;
+            $r['total_sections'] = $totalSections;
+            $r['progress_percent'] = $totalSections > 0 ? (int)round(($comp / $totalSections) * 100) : 0;
+        }
+
+        echo json_encode(['note_title' => $note['title'], 'total_sections' => $totalSections, 'students' => $rows]);
+    }
+
     private static function callGeminiForModules(array $parts): array {
         $geminiKey = getenv('GEMINI_API_KEY') ?: '';
         if ($geminiKey === '') {
@@ -451,10 +532,20 @@ class NotesController {
             }
             foreach ($modSections as $sIdx => $sec) {
                 if (!is_array($sec)) continue;
+                $quiz = null;
+                $rawQuiz = $sec['check_question'] ?? ($sec['quiz'] ?? null);
+                if (is_array($rawQuiz) && !empty($rawQuiz['question']) && is_array($rawQuiz['options'] ?? null)) {
+                    $quiz = [
+                        'question' => trim((string)$rawQuiz['question']),
+                        'options' => array_slice(array_values(array_map('strval', $rawQuiz['options'])), 0, 4),
+                        'correct_option_index' => isset($rawQuiz['correct_option_index']) ? max(0, min(3, (int)$rawQuiz['correct_option_index'])) : 0,
+                    ];
+                }
                 $sections[] = [
                     'module_title' => $modTitle,
                     'section_title' => trim((string)($sec['section_title'] ?? $sec['title'] ?? ('Section ' . ($sIdx + 1)))),
                     'content' => trim((string)($sec['content'] ?? '')),
+                    'quiz' => $quiz,
                 ];
             }
         }
@@ -485,9 +576,10 @@ class NotesController {
             . "HUMANIZATION RULES:\n"
             . "- Write in a warm, natural, human teaching voice — like a supportive lecturer explaining concepts face-to-face.\n"
             . "- Avoid robotic AI phrases like 'In conclusion', 'Delve into', 'Tapestry', 'Testament to', or 'It is important to note'.\n"
-            . "- Include practical real-world examples, clear bullet points, and a short 'Key Takeaway' at the end of each section.\n"
+            . "- Include practical real-world examples, clear bullet points, and a short 'Key Takeaway:' at the end of each section.\n"
+            . "- On the LAST section of each module, include a `check_question` object (`{\"question\": string, \"options\": [4 strings], \"correct_option_index\": 0..3}`) as a quick NetAcad-style Knowledge Check (set `check_question: null` on earlier sections).\n"
             . "Return ONLY valid JSON matching:\n"
-            . "{\"title\": string, \"description\": string, \"modules\": [{\"module_title\": string, \"sections\": [{\"section_title\": string, \"content\": string}]}]}\n\n"
+            . "{\"title\": string, \"description\": string, \"modules\": [{\"module_title\": string, \"sections\": [{\"section_title\": string, \"content\": string, \"check_question\": object|null}]}]}\n\n"
             . "Topic / Prompt: {$prompt}";
 
         try {
@@ -550,9 +642,10 @@ class NotesController {
         $instruction = "Read the attached PDF study notes and organize them into {$numModules} clear, student-friendly learning modules with 2-4 sections per module.\n"
             . "HUMANIZATION RULES:\n"
             . "- Rewrite and humanize the explanations so they read naturally like an engaging lecturer speaking to students, while preserving every key fact, definition, and formula from the PDF.\n"
-            . "- Use clear headings, bullet points, practical examples, and a brief 'Key Takeaway' per section.\n"
+            . "- Use clear headings, bullet points, practical examples, and a brief 'Key Takeaway:' per section.\n"
+            . "- On the LAST section of each module, include a `check_question` object (`{\"question\": string, \"options\": [4 strings], \"correct_option_index\": 0..3}`) as a quick NetAcad-style Knowledge Check (set `check_question: null` on earlier sections).\n"
             . "Return ONLY valid JSON matching:\n"
-            . "{\"title\": string, \"description\": string, \"modules\": [{\"module_title\": string, \"sections\": [{\"section_title\": string, \"content\": string}]}]}";
+            . "{\"title\": string, \"description\": string, \"modules\": [{\"module_title\": string, \"sections\": [{\"section_title\": string, \"content\": string, \"check_question\": object|null}]}]}";
 
         try {
             $data = self::callGeminiForModules([

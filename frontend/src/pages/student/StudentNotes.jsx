@@ -1,21 +1,26 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import api from '../../api';
 import SEO from '../../components/SEO';
 import {
   BookOpen, CheckCircle2, ChevronLeft, ChevronRight, ChevronDown, ChevronUp,
-  Layers, X, FileDown, Menu, Award, Lightbulb, Circle, Check
+  Layers, X, FileDown, Menu, Award, Lightbulb, Circle, Check, Search, Printer, HelpCircle, XCircle
 } from 'lucide-react';
 
 const StudentNotes = () => {
+  const navigate = useNavigate();
   const [notes, setNotes] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [searchTerm, setSearchTerm] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
   const [activeNote, setActiveNote] = useState(null);
   const [activeIdx, setActiveIdx] = useState(0);
   const [toggling, setToggling] = useState(false);
   const [indexOpen, setIndexOpen] = useState(true);
   const [expandedModules, setExpandedModules] = useState({});
   const [fontSize, setFontSize] = useState('base'); // 'sm' | 'base' | 'lg'
+  const [quizAnswers, setQuizAnswers] = useState({});
 
   useEffect(() => {
     fetchNotes();
@@ -108,6 +113,88 @@ const StudentNotes = () => {
     }
   };
 
+  const renderInlineMarkdown = (text) => {
+    const parts = String(text || '').split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+    return parts.map((part, i) => {
+      if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+        return <strong key={i} className="font-black text-slate-900">{part.slice(2, -2)}</strong>;
+      }
+      if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+        return <em key={i} className="italic">{part.slice(1, -1)}</em>;
+      }
+      if (part.startsWith('`') && part.endsWith('`') && part.length > 2) {
+        return <code key={i} className="px-1.5 py-0.5 bg-slate-100 text-[#0000FE] rounded text-[0.9em] font-mono">{part.slice(1, -1)}</code>;
+      }
+      return part;
+    });
+  };
+
+  const escapeHtml = (str) => String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+  const handlePrintStudyGuide = (note) => {
+    const win = window.open('', '_blank', 'width=960,height=1050');
+    if (!win) {
+      alert('Please allow pop-ups in your browser to print or save as PDF.');
+      return;
+    }
+    const logoUrl = `${window.location.origin}/logo.png`;
+    const groups = groupByModule(note.sections || []);
+    const bodyHtml = groups.map((mod, mIdx) => {
+      const secsHtml = mod.items.map((sec, sIdx) => `
+        <div class="sec">
+          <h4>${mIdx + 1}.${sIdx + 1} ${escapeHtml(sec.section_title)}</h4>
+          <div class="content">${escapeHtml(sec.content).replace(/\n/g, '<br/>')}</div>
+        </div>
+      `).join('');
+      return `<div class="mod"><h3>Module ${mIdx + 1}: ${escapeHtml(mod.module_title)}</h3>${secsHtml}</div>`;
+    }).join('');
+
+    win.document.write(`<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>${escapeHtml(note.title)} - Study Guide</title>
+  <style>
+    @page { size: A4; margin: 16mm 15mm; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; color: #1e293b; margin: 0; padding: 20px; font-size: 12px; line-height: 1.6; }
+    .toolbar { display: flex; justify-content: flex-end; gap: 10px; margin-bottom: 16px; }
+    .btn { background: #0000FE; color: #fff; border: none; padding: 10px 18px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: 12px; }
+    .header { display: flex; align-items: center; gap: 16px; border-bottom: 3px double #0000FE; padding-bottom: 12px; margin-bottom: 16px; }
+    .header img { width: 58px; height: 58px; object-fit: contain; }
+    .header h1 { margin: 0; font-size: 17px; color: #0000FE; text-transform: uppercase; }
+    .header p { margin: 2px 0 0; font-size: 11px; color: #475569; }
+    .title-box { background: #f8fafc; border: 1px solid #cbd5e1; padding: 10px 14px; border-radius: 6px; margin-bottom: 16px; }
+    .title-box h2 { margin: 0; font-size: 15px; }
+    .mod { margin-bottom: 18px; }
+    .mod h3 { color: #0000FE; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; font-size: 14px; }
+    .sec { margin: 10px 0 14px; page-break-inside: avoid; }
+    .sec h4 { margin: 0 0 4px; font-size: 13px; color: #0f172a; }
+    @media print { .toolbar { display: none !important; } body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <div class="toolbar"><button class="btn" onclick="window.print()">Print / Save as PDF</button></div>
+  <div class="header">
+    <img src="${logoUrl}" alt="Logo" onerror="this.style.display='none'" />
+    <div>
+      <h1>HEADWAY COLLEGE OF PROFESSIONAL STUDIES</h1>
+      <p>Learning for Global Relevance &bull; Modularized Study Guide</p>
+    </div>
+  </div>
+  <div class="title-box">
+    <h2>${escapeHtml(note.title)}</h2>
+    <p style="margin:4px 0 0;font-size:11px;color:#475569;">${escapeHtml([note.course_name, note.semester_name, note.unit_name].filter(Boolean).join(' • ') || 'Course Study Guide')}</p>
+  </div>
+  ${bodyHtml}
+</body>
+</html>`);
+    win.document.close();
+  };
+
   // NetAcad-style rich content renderer (headings, bullet lists, Key Takeaway callouts)
   const renderRichContent = (rawText) => {
     const blocks = String(rawText || '').split(/\n{2,}/);
@@ -127,7 +214,7 @@ const StudentNotes = () => {
             <Lightbulb size={18} className="text-[#0000FE] shrink-0 mt-0.5" />
             <div className="space-y-1">
               <span className="text-[11px] font-black uppercase tracking-widest text-[#0000FE]">{label}</span>
-              <p className={`${sizeClass} text-slate-700 leading-relaxed font-medium whitespace-pre-line`}>{body}</p>
+              <p className={`${sizeClass} text-slate-700 leading-relaxed font-medium whitespace-pre-line`}>{renderInlineMarkdown(body)}</p>
             </div>
           </div>
         );
@@ -144,7 +231,7 @@ const StudentNotes = () => {
               return (
                 <li key={lIdx} className="flex items-start gap-2.5 leading-relaxed">
                   <span className="w-1.5 h-1.5 rounded-full bg-[#0000FE] mt-2.5 shrink-0" />
-                  <span>{cleanLine}</span>
+                  <span>{renderInlineMarkdown(cleanLine)}</span>
                 </li>
               );
             })}
@@ -157,14 +244,14 @@ const StudentNotes = () => {
         const headingText = trimmed.replace(/^#+\s*/, '');
         return (
           <h4 key={bIdx} className="text-lg font-black text-slate-800 mt-6 mb-2 border-b border-slate-100 pb-1.5">
-            {headingText}
+            {renderInlineMarkdown(headingText)}
           </h4>
         );
       }
 
       return (
         <p key={bIdx} className={`${sizeClass} text-slate-700 leading-[1.75] font-normal whitespace-pre-line my-3.5`}>
-          {trimmed}
+          {renderInlineMarkdown(trimmed)}
         </p>
       );
     });
@@ -173,23 +260,58 @@ const StudentNotes = () => {
   const activeSection = activeNote?.sections?.[activeIdx] || null;
   const completedSet = new Set(activeNote?.completed_section_ids || []);
   const moduleGroups = activeNote ? groupByModule(activeNote.sections) : [];
+  const courseOptions = Array.from(new Set(notes.map(n => n.course_name).filter(Boolean)));
+  const filteredNotes = notes.filter(n => {
+    const matchesSearch = !searchTerm.trim() ||
+      n.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (n.unit_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
+      (n.course_name || '').toLowerCase().includes(searchTerm.toLowerCase());
+    const matchesCourse = !courseFilter || n.course_name === courseFilter;
+    return matchesSearch && matchesCourse;
+  });
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-8 space-y-8 pb-20">
       <SEO title="Study Notes" />
 
-      <div>
-        <h1 className="text-3xl font-black text-slate-800 tracking-tight">Study Notes &amp; Modules</h1>
-        <p className="text-slate-500 font-medium text-sm mt-1">
-          Read your course notes module by module and track your completion progress.
-        </p>
+      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div>
+          <h1 className="text-3xl font-black text-slate-800 tracking-tight">Study Notes &amp; Modules</h1>
+          <p className="text-slate-500 font-medium text-sm mt-1">
+            Read your course notes module by module and track your completion progress.
+          </p>
+        </div>
+        {notes.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative">
+              <Search size={15} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                placeholder="Search notes or units..."
+                className="pl-9 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none focus:border-[#0000FE]"
+              />
+            </div>
+            {courseOptions.length > 1 && (
+              <select
+                value={courseFilter}
+                onChange={(e) => setCourseFilter(e.target.value)}
+                className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 outline-none"
+              >
+                <option value="">All Courses</option>
+                {courseOptions.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            )}
+          </div>
+        )}
       </div>
 
       {loading ? (
         <div className="flex justify-center py-20">
           <div className="animate-spin rounded-full h-10 w-10 border-t-2 border-b-2 border-[#0000FE]"></div>
         </div>
-      ) : notes.length === 0 ? (
+      ) : filteredNotes.length === 0 ? (
         <div className="bg-white border border-slate-100 rounded-[32px] p-16 text-center space-y-4 shadow-sm">
           <BookOpen size={36} className="mx-auto text-slate-300" />
           <h2 className="text-xl font-black text-slate-700">No Study Notes Available Yet</h2>
@@ -197,7 +319,7 @@ const StudentNotes = () => {
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {notes.map((n) => (
+          {filteredNotes.map((n) => (
             <div key={n.id} className="bg-white border border-slate-100 rounded-[28px] p-7 shadow-sm flex flex-col justify-between space-y-6 hover:shadow-md transition-all">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -285,6 +407,14 @@ const StudentNotes = () => {
                   <span className="text-xs font-black text-emerald-300">{activeNote.progress_percent}%</span>
                 </div>
 
+                <button
+                  onClick={() => handlePrintStudyGuide(activeNote)}
+                  className="px-2.5 py-1.5 bg-white/10 hover:bg-white/20 text-white font-bold rounded-lg text-xs flex items-center gap-1"
+                  title="Print / Save Study Guide as PDF"
+                >
+                  <Printer size={14} />
+                  <span className="hidden sm:inline">Print</span>
+                </button>
                 {activeNote.source_pdf_path && (
                   <a
                     href={`/backend_php/public/index.php?media_path=${encodeURIComponent(activeNote.source_pdf_path)}`}
@@ -404,13 +534,58 @@ const StudentNotes = () => {
 
                         <div>{renderRichContent(activeSection.content)}</div>
 
-                        {activeNote.progress_percent === 100 && activeIdx === (activeNote.sections?.length || 0) - 1 && (
-                          <div className="mt-8 p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center gap-3 text-emerald-800">
-                            <Award size={24} className="text-emerald-600 shrink-0" />
-                            <div>
-                              <h5 className="text-sm font-black">Course Notes Completed (100%)</h5>
-                              <p className="text-xs font-medium text-emerald-700">Great job! You have read every module and topic in this study guide.</p>
+                        {/* In-Module NetAcad Knowledge Check */}
+                        {activeSection.quiz && activeSection.quiz.question && (
+                          <div className="mt-8 p-5 sm:p-6 rounded-2xl bg-slate-50 border border-slate-200 space-y-4">
+                            <div className="flex items-center gap-2 text-[#0000FE]">
+                              <HelpCircle size={18} />
+                              <span className="text-xs font-black uppercase tracking-widest">Check Your Understanding</span>
                             </div>
+                            <p className="text-sm font-black text-slate-800">{activeSection.quiz.question}</p>
+                            <div className="space-y-2">
+                              {(activeSection.quiz.options || []).map((opt, oIdx) => {
+                                const chosen = quizAnswers[activeSection.id];
+                                const isChosen = chosen === oIdx;
+                                const isCorrectOpt = oIdx === activeSection.quiz.correct_option_index;
+                                let cls = 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100';
+                                if (chosen !== undefined) {
+                                  if (isCorrectOpt) cls = 'bg-emerald-50 border-emerald-400 text-emerald-800';
+                                  else if (isChosen) cls = 'bg-red-50 border-red-400 text-red-700';
+                                }
+                                return (
+                                  <button
+                                    key={oIdx}
+                                    type="button"
+                                    onClick={() => setQuizAnswers(prev => ({ ...prev, [activeSection.id]: oIdx }))}
+                                    className={`w-full text-left px-4 py-3 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition-all ${cls}`}
+                                  >
+                                    <span>{opt}</span>
+                                    {chosen !== undefined && isCorrectOpt && <CheckCircle2 size={15} className="text-emerald-600 shrink-0" />}
+                                    {chosen !== undefined && isChosen && !isCorrectOpt && <XCircle size={15} className="text-red-500 shrink-0" />}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {activeNote.progress_percent === 100 && activeIdx === (activeNote.sections?.length || 0) - 1 && (
+                          <div className="mt-8 p-5 rounded-2xl bg-emerald-50 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-emerald-800">
+                            <div className="flex items-center gap-3">
+                              <Award size={24} className="text-emerald-600 shrink-0" />
+                              <div>
+                                <h5 className="text-sm font-black">Course Notes Completed (100%)</h5>
+                                <p className="text-xs font-medium text-emerald-700">Great job! You have read every module and topic in this study guide.</p>
+                              </div>
+                            </div>
+                            {activeNote.linked_exam && (
+                              <button
+                                onClick={() => { setActiveNote(null); navigate('/student/online-exams'); }}
+                                className="px-4 py-2.5 bg-[#0000FE] hover:bg-blue-700 text-white font-black rounded-xl text-xs uppercase tracking-wider shrink-0 shadow"
+                              >
+                                Take Exam: {activeNote.linked_exam.title}
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
