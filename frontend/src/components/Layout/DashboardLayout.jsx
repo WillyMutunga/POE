@@ -8,7 +8,7 @@ const DashboardLayout = ({ children }) => {
   const location = useLocation();
 
   return (
-    <div className="flex min-h-screen bg-[#F3F4F6] overflow-x-hidden relative">
+    <div className="flex min-h-screen bg-[#F3F4F6] overflow-x-clip relative">
       {/* Sidebar overlay for mobile */}
       {sidebarOpen && (
         <div 

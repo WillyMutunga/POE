@@ -85,7 +85,7 @@ const Sidebar = ({ isOpen, setIsOpen }) => {
                 user.role === 'CDACC' ? cdaccLinks : instructorLinks;
 
   return (
-    <aside className={`fixed inset-y-0 left-0 z-40 w-72 bg-white border-r border-slate-100 flex flex-col h-screen transition-transform duration-300 ease-in-out lg:translate-x-0 lg:static lg:z-auto ${
+    <aside className={`fixed inset-y-0 left-0 z-40 w-72 bg-white border-r border-slate-100 flex flex-col h-screen transition-transform duration-300 ease-in-out lg:translate-x-0 lg:sticky lg:top-0 lg:shrink-0 lg:z-auto ${
       isOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
     }`}>
       <div className="p-6 lg:p-8 flex items-center justify-between">
