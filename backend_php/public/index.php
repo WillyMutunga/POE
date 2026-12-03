@@ -270,6 +270,10 @@ switch (true) {
         \App\Controllers\AcademicController::directAssign();
         break;
 
+    case $uri === '/academic/registrations/bulk_assign_students' && $method === 'POST':
+        \App\Controllers\AcademicController::bulkAssignStudents();
+        break;
+
     case $uri === '/academic/registrations/bulk_approve' && $method === 'POST':
         \App\Controllers\AcademicController::bulkApprove();
         break;
@@ -411,6 +415,10 @@ switch (true) {
 
     case preg_match('#^/academic/short-courses/(\d+)/remove-student$#', $uri, $m) && $method === 'POST':
         \App\Controllers\AcademicController::removeShortCourseStudent((int)$m[1]);
+        break;
+
+    case preg_match('#^/academic/short-courses/(\d+)/issue-certificates$#', $uri, $m) && $method === 'POST':
+        \App\Controllers\CertificateController::issueShortCourseCertificates((int)$m[1]);
         break;
 
     // Online Exam Routes

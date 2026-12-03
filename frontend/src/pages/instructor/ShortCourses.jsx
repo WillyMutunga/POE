@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api';
-import { BookOpen, Users, Plus, Trash2, FileText, Search, CheckCircle2, UserPlus } from 'lucide-react';
+import { BookOpen, Users, Plus, Trash2, FileText, Search, CheckCircle2, UserPlus, Award } from 'lucide-react';
 import Modal from '../../components/Modal';
 
 const ShortCourses = () => {
@@ -60,6 +60,21 @@ const ShortCourses = () => {
       fetchShortCourses();
     } catch (err) {
       alert(err.response?.data?.detail || 'Failed to remove student.');
+    }
+  };
+
+  const [issuingCertCourseId, setIssuingCertCourseId] = useState(null);
+
+  const handleIssueCertificates = async (course) => {
+    if (!window.confirm(`Issue completion certificates for all enrolled students in "${course.name}"?`)) return;
+    setIssuingCertCourseId(course.id);
+    try {
+      const res = await api.post(`/academic/short-courses/${course.id}/issue-certificates/`);
+      alert(`Issued ${res.data?.issued_count ?? 0} new certificate(s) (out of ${res.data?.total_students ?? 0} enrolled student(s)). View them in Certificates.`);
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to issue certificates.');
+    } finally {
+      setIssuingCertCourseId(null);
     }
   };
 
@@ -134,6 +149,15 @@ const ShortCourses = () => {
                   <Plus size={16} />
                   Create / Manage Exams
                 </Link>
+                <button
+                  type="button"
+                  disabled={issuingCertCourseId === course.id}
+                  onClick={() => handleIssueCertificates(course)}
+                  className="px-4 py-2.5 bg-purple-50 text-purple-700 border border-purple-100 hover:bg-purple-600 hover:text-white font-black text-xs rounded-xl transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                >
+                  <Award size={16} />
+                  {issuingCertCourseId === course.id ? 'Issuing...' : 'Issue Certificates'}
+                </button>
               </div>
 
               <div className="space-y-2 border-t border-slate-100 pt-4">

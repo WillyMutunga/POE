@@ -27,6 +27,15 @@ const UserManagement = () => {
 
   const [selectedTranscriptStudent, setSelectedTranscriptStudent] = useState(null);
   const [viewingUnitsStudent, setViewingUnitsStudent] = useState(null);
+
+  // Bulk Assign Units to Multiple Students states
+  const [showBulkAssignModal, setShowBulkAssignModal] = useState(false);
+  const [bulkStudentIds, setBulkStudentIds] = useState([]);
+  const [bulkUnitIds, setBulkUnitIds] = useState([]);
+  const [bulkStudentSearch, setBulkStudentSearch] = useState('');
+  const [bulkUnitSearch, setBulkUnitSearch] = useState('');
+  const [bulkReplaceExisting, setBulkReplaceExisting] = useState(false);
+  const [isBulkAssigning, setIsBulkAssigning] = useState(false);
   const [selectedTranscriptSemesterId, setSelectedTranscriptSemesterId] = useState('');
   const [transcriptPdfUrl, setTranscriptPdfUrl] = useState(null);
   const [loadingTranscriptPdf, setLoadingTranscriptPdf] = useState(false);
@@ -252,6 +261,30 @@ const UserManagement = () => {
       alert(error.response?.data?.error || 'Failed to batch register.');
     } finally {
       setIsBatchRegistering(false);
+    }
+  };
+
+  const handleBulkAssignUnitsToStudents = async () => {
+    if (bulkStudentIds.length === 0 || bulkUnitIds.length === 0) {
+      alert('Please select at least one student and one unit.');
+      return;
+    }
+    setIsBulkAssigning(true);
+    try {
+      await api.post('/academic/registrations/bulk_assign_students/', {
+        student_ids: bulkStudentIds,
+        unit_ids: bulkUnitIds,
+        replace_existing: bulkReplaceExisting
+      });
+      await fetchData();
+      setShowBulkAssignModal(false);
+      setBulkStudentIds([]);
+      setBulkUnitIds([]);
+      showToast(`Assigned ${bulkUnitIds.length} unit(s) to ${bulkStudentIds.length} student(s)!`, 'success');
+    } catch (err) {
+      alert(err.response?.data?.detail || 'Failed to bulk assign units.');
+    } finally {
+      setIsBulkAssigning(false);
     }
   };
 
@@ -1038,6 +1071,14 @@ const UserManagement = () => {
             <Users size={18} />
             Instructors PDF
           </button>
+          <button
+            onClick={() => setShowBulkAssignModal(true)}
+            className="flex items-center gap-2 px-4 py-3 bg-indigo-50 text-indigo-700 font-black rounded-xl border border-indigo-100 hover:bg-indigo-600 hover:text-white transition-all text-xs"
+            title="Bulk Assign Units to Multiple Students"
+          >
+            <BookOpen size={18} />
+            Bulk Assign Units
+          </button>
           <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 px-4 py-3 bg-[#0000FE] text-white font-black rounded-xl shadow-lg hover:bg-[#0000FE] text-xs">
             <Plus size={18} /> Add User
           </button>
@@ -1243,6 +1284,159 @@ const UserManagement = () => {
           </div>
           <button type="button" onClick={() => setToast(null)} className="text-slate-400 hover:text-white font-bold text-xs ml-2">✕</button>
         </div>
+      )}
+
+      {/* Bulk Assign Units to Students Modal */}
+      {showBulkAssignModal && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-[32px] w-full max-w-5xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="p-6 sm:p-8 border-b border-slate-100 flex justify-between items-center">
+              <div>
+                <h2 className="text-xl font-black text-slate-800">Bulk Assign Units to Students</h2>
+                <p className="text-xs font-bold text-slate-500 mt-0.5">Select any students and any units across courses or modules.</p>
+              </div>
+              <button onClick={() => setShowBulkAssignModal(false)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6 sm:p-8 grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {/* Left: Students Checklist */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">1. Select Students ({bulkStudentIds.length})</h3>
+                  <button
+                    type="button"
+                    onClick={() => setBulkStudentIds([])}
+                    className="text-[11px] font-black text-slate-400 hover:text-slate-600"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={bulkStudentSearch}
+                  onChange={(e) => setBulkStudentSearch(e.target.value)}
+                  placeholder="Search students by name, reg no, or CDACC..."
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none"
+                />
+                <div className="max-h-72 overflow-y-auto space-y-1.5 border border-slate-100 rounded-2xl p-2.5 bg-slate-50/50">
+                  {users
+                    .filter(u => u.role === 'STUDENT')
+                    .filter(u => {
+                      const q = bulkStudentSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (u.full_name || '').toLowerCase().includes(q) ||
+                        (u.registration_number || '').toLowerCase().includes(q) ||
+                        (u.cdacc_registration_number || '').toLowerCase().includes(q) ||
+                        (u.course_display || '').toLowerCase().includes(q);
+                    })
+                    .map(st => {
+                      const checked = bulkStudentIds.includes(st.id);
+                      return (
+                        <label key={st.id} className="flex items-center gap-3 p-2.5 bg-white rounded-xl border border-slate-100 cursor-pointer hover:border-blue-200">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => setBulkStudentIds(prev => checked ? prev.filter(id => id !== st.id) : [...prev, st.id])}
+                            className="rounded text-[#0000FE]"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-800 truncate">{st.full_name || st.username}</p>
+                            <p className="text-[10px] text-slate-400 font-mono">
+                              {st.cdacc_registration_number ? `CDACC: ${st.cdacc_registration_number}` : (st.registration_number || st.username)}
+                              {st.course_display ? ` • ${st.course_display}` : ''}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+
+              {/* Right: Units Checklist */}
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-black uppercase tracking-wider text-slate-700">2. Select Units ({bulkUnitIds.length})</h3>
+                  <button
+                    type="button"
+                    onClick={() => setBulkUnitIds([])}
+                    className="text-[11px] font-black text-slate-400 hover:text-slate-600"
+                  >
+                    Clear
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={bulkUnitSearch}
+                  onChange={(e) => setBulkUnitSearch(e.target.value)}
+                  placeholder="Search units by code, name, or course..."
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-bold outline-none"
+                />
+                <div className="max-h-72 overflow-y-auto space-y-1.5 border border-slate-100 rounded-2xl p-2.5 bg-slate-50/50">
+                  {units
+                    .filter(un => {
+                      const q = bulkUnitSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (un.name || '').toLowerCase().includes(q) ||
+                        (un.code || '').toLowerCase().includes(q) ||
+                        (un.course_name || '').toLowerCase().includes(q) ||
+                        (un.semester_name || '').toLowerCase().includes(q);
+                    })
+                    .map(un => {
+                      const checked = bulkUnitIds.includes(un.id);
+                      return (
+                        <label key={un.id} className="flex items-center gap-3 p-2.5 bg-white rounded-xl border border-slate-100 cursor-pointer hover:border-blue-200">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => setBulkUnitIds(prev => checked ? prev.filter(id => id !== un.id) : [...prev, un.id])}
+                            className="rounded text-[#0000FE]"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-slate-800 truncate">{un.code ? `${un.code} - ` : ''}{un.name}</p>
+                            <p className="text-[10px] text-slate-400 font-bold truncate">
+                              {[un.course_name, un.semester_name].filter(Boolean).join(' • ') || 'General'}
+                            </p>
+                          </div>
+                        </label>
+                      );
+                    })}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6 border-t border-slate-100 flex flex-wrap items-center justify-between gap-4">
+              <label className="flex items-center gap-2 text-xs font-bold text-slate-600 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={bulkReplaceExisting}
+                  onChange={(e) => setBulkReplaceExisting(e.target.checked)}
+                  className="rounded text-[#0000FE]"
+                />
+                Replace students&apos; existing registered units
+              </label>
+              <div className="flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowBulkAssignModal(false)}
+                  className="px-5 py-2.5 bg-slate-100 text-slate-600 font-black rounded-xl text-xs uppercase tracking-wider"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={isBulkAssigning || bulkStudentIds.length === 0 || bulkUnitIds.length === 0}
+                  onClick={handleBulkAssignUnitsToStudents}
+                  className="px-6 py-2.5 bg-[#0000FE] hover:bg-blue-700 text-white font-black rounded-xl text-xs uppercase tracking-wider disabled:opacity-50"
+                >
+                  {isBulkAssigning ? 'Assigning...' : `Assign ${bulkUnitIds.length} Unit(s) to ${bulkStudentIds.length} Student(s)`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* View Registered Units Modal */}

@@ -29,6 +29,14 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
     return () => clearInterval(timer);
   }, [stage, timeLeft]);
 
+  useEffect(() => {
+    if (stage === 'quiz' && examId) {
+      try {
+        localStorage.setItem(`poe_exam_draft_${examId}`, JSON.stringify(examAnswers));
+      } catch (e) {}
+    }
+  }, [examAnswers, stage, examId]);
+
   const handleStartExam = async () => {
     setLoading(true);
     setError(null);
@@ -36,7 +44,12 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
       const response = await api.post(`/academic/online-exams/${examId}/start/`);
       const data = response.data; // { exam_id, title, class_name, duration_minutes, started_at, questions }
       setActiveExam(data);
-      setExamAnswers({});
+      let restored = {};
+      try {
+        const saved = localStorage.getItem(`poe_exam_draft_${examId}`);
+        if (saved) restored = JSON.parse(saved) || {};
+      } catch (e) {}
+      setExamAnswers(restored);
       
       const startedAt = new Date(data.started_at);
       const now = new Date();
@@ -63,6 +76,9 @@ const OnlineExamModal = ({ examId, onClose, examTitle, examClass, examDuration }
       const response = await api.post(`/academic/online-exams/${examId}/submit/`, {
         answers: examAnswers
       });
+      try {
+        localStorage.removeItem(`poe_exam_draft_${examId}`);
+      } catch (e) {}
       setExamResult(response.data);
       setStage('result');
     } catch (err) {

@@ -155,6 +155,70 @@ class CertificateController {
         echo json_encode($cert ?: ['id' => $newId]);
     }
 
+    public static function issueShortCourseCertificates(int $courseId): void {
+        $user = self::getAuthenticatedUser();
+        if (!$user) {
+            http_response_code(401);
+            echo json_encode(['detail' => 'Authentication credentials were not provided.']);
+            return;
+        }
+
+        $db = Database::getConnection();
+        AcademicController::ensureShortCourseTable($db);
+
+        $cStmt = $db->prepare('SELECT * FROM academic_course WHERE id = ? LIMIT 1');
+        $cStmt->execute([$courseId]);
+        $course = $cStmt->fetch();
+        if (!$course) {
+            http_response_code(404);
+            echo json_encode(['detail' => 'Course not found.']);
+            return;
+        }
+
+        $role = $user['role'] ?? '';
+        $uid = (int)($user['user_id'] ?? $user['id'] ?? 0);
+        if (!in_array($role, ['ADMIN', 'MANAGER', 'DIRECTOR'], true) && (int)($course['instructor_id'] ?? 0) !== $uid) {
+            http_response_code(403);
+            echo json_encode(['detail' => 'Permission required to issue certificates for this course.']);
+            return;
+        }
+
+        $uStmt = $db->prepare('SELECT name FROM academic_unit WHERE course_id = ? ORDER BY code ASC');
+        $uStmt->execute([$courseId]);
+        $unitNames = $uStmt->fetchAll(PDO::FETCH_COLUMN) ?: [];
+        $modulesJson = json_encode(!empty($unitNames) ? $unitNames : [$course['name']]);
+        $awardTitle = 'Certificate of Completion in ' . $course['name'];
+
+        $sStmt = $db->prepare("SELECT DISTINCT u.id, u.first_name, u.last_name, u.username, u.registration_number, u.cdacc_registration_number
+                               FROM users_user u
+                               WHERE u.role = 'STUDENT' AND (
+                                 u.id IN (SELECT student_id FROM academic_shortcourse_enrollment WHERE course_id = ?)
+                                 OR u.course_id = ?
+                               )");
+        $sStmt->execute([$courseId, $courseId]);
+        $students = $sStmt->fetchAll() ?: [];
+
+        $issued = 0;
+        $today = date('Y-m-d');
+        foreach ($students as $st) {
+            $sid = (int)$st['id'];
+            $chk = $db->prepare('SELECT id FROM academic_certificate WHERE student_id = ? AND award_title = ? LIMIT 1');
+            $chk->execute([$sid, $awardTitle]);
+            if ($chk->fetch()) continue;
+
+            $refNo = sprintf('HCPS-SC-%d-%d', $courseId, $sid);
+            $regNo = trim((string)($st['cdacc_registration_number'] ?? '')) ?: (trim((string)($st['registration_number'] ?? '')) ?: $st['username']);
+            $name = trim(($st['first_name'] ?? '') . ' ' . ($st['last_name'] ?? '')) ?: $st['username'];
+            $qr = "https://poe.headwaycollege.ac.ke/verify/{$refNo}";
+
+            $ins = $db->prepare('INSERT INTO academic_certificate (student_id, cert_ref_no, registration_no, student_name, award_title, modules_covered, date_earned, print_date, qr_code_text, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())');
+            $ins->execute([$sid, $refNo, $regNo, $name, $awardTitle, $modulesJson, $today, $today, $qr]);
+            $issued++;
+        }
+
+        echo json_encode(['status' => 'success', 'issued_count' => $issued, 'total_students' => count($students)]);
+    }
+
     public static function updateCertificate(int $id): void {
         $user = self::getAuthenticatedUser();
         if (!$user || !in_array($user['role'] ?? '', ['ADMIN', 'MANAGER', 'DIRECTOR'], true)) {
