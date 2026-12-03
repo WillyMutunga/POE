@@ -2,8 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import api from '../../api';
 import {
   FileText, Search, Eye, Clock, CheckCircle2, AlertCircle,
-  User, GraduationCap, Download, School as SchoolIcon, Layers,
-  BookOpen, ChevronRight, ArrowLeft, LayoutGrid, List
+  GraduationCap, Download, School as SchoolIcon, Layers,
+  BookOpen, ChevronRight, ArrowLeft, LayoutGrid, List, ShieldCheck
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
@@ -58,6 +58,19 @@ const AdminPortfolioList = () => {
     return { primary: p.learner_registration_number || 'N/A', isCdacc: false, secondary: null };
   };
 
+  const getInitials = (name) => {
+    const parts = String(name || 'ST').trim().split(/\s+/);
+    return (parts[0]?.[0] || '') + (parts[1]?.[0] || '');
+  };
+
+  const stats = useMemo(() => {
+    const total = portfolios.length;
+    const evaluated = portfolios.filter(p => p.status === 'EVALUATED').length;
+    const submitted = portfolios.filter(p => p.status === 'SUBMITTED').length;
+    const attention = portfolios.filter(p => p.status === 'REDO' || p.status === 'DRAFT').length;
+    return { total, evaluated, submitted, attention };
+  }, [portfolios]);
+
   const filteredPortfolios = useMemo(() => {
     const q = searchTerm.trim().toLowerCase();
     return portfolios.filter(p => {
@@ -75,6 +88,12 @@ const AdminPortfolioList = () => {
     });
   }, [portfolios, searchTerm, statusFilter]);
 
+  const countStatus = (list) => ({
+    evaluated: list.filter(p => p.status === 'EVALUATED').length,
+    submitted: list.filter(p => p.status === 'SUBMITTED').length,
+    redo: list.filter(p => p.status === 'REDO').length,
+  });
+
   // Build nested hierarchy: School -> Course -> Module -> Unit -> Student -> Portfolios
   const hierarchy = useMemo(() => {
     const schoolsMap = {};
@@ -82,33 +101,33 @@ const AdminPortfolioList = () => {
       const sKey = String(p.school_id ?? p.school_name ?? 'unassigned_school');
       const sName = p.school_name || 'Unassigned School';
       if (!schoolsMap[sKey]) {
-        schoolsMap[sKey] = { key: sKey, name: sName, courses: {}, portfolioCount: 0, studentSet: new Set() };
+        schoolsMap[sKey] = { key: sKey, name: sName, courses: {}, items: [], studentSet: new Set() };
       }
-      schoolsMap[sKey].portfolioCount += 1;
+      schoolsMap[sKey].items.push(p);
       schoolsMap[sKey].studentSet.add(p.learner);
 
       const cKey = String(p.course_id ?? p.course_name ?? 'unassigned_course');
       const cName = p.course_name || 'Unassigned Course';
       if (!schoolsMap[sKey].courses[cKey]) {
-        schoolsMap[sKey].courses[cKey] = { key: cKey, name: cName, level: p.course_level, modules: {}, portfolioCount: 0, studentSet: new Set() };
+        schoolsMap[sKey].courses[cKey] = { key: cKey, name: cName, level: p.course_level, modules: {}, items: [], studentSet: new Set() };
       }
-      schoolsMap[sKey].courses[cKey].portfolioCount += 1;
+      schoolsMap[sKey].courses[cKey].items.push(p);
       schoolsMap[sKey].courses[cKey].studentSet.add(p.learner);
 
       const mKey = String(p.semester_id ?? p.semester_name ?? 'unassigned_module');
       const mName = p.semester_name || 'Unassigned Module';
       if (!schoolsMap[sKey].courses[cKey].modules[mKey]) {
-        schoolsMap[sKey].courses[cKey].modules[mKey] = { key: mKey, name: mName, units: {}, portfolioCount: 0, studentSet: new Set() };
+        schoolsMap[sKey].courses[cKey].modules[mKey] = { key: mKey, name: mName, units: {}, items: [], studentSet: new Set() };
       }
-      schoolsMap[sKey].courses[cKey].modules[mKey].portfolioCount += 1;
+      schoolsMap[sKey].courses[cKey].modules[mKey].items.push(p);
       schoolsMap[sKey].courses[cKey].modules[mKey].studentSet.add(p.learner);
 
       const uKey = String(p.unit ?? p.unit_display ?? 'unassigned_unit');
       const uName = p.unit_display || 'Unassigned Unit';
       if (!schoolsMap[sKey].courses[cKey].modules[mKey].units[uKey]) {
-        schoolsMap[sKey].courses[cKey].modules[mKey].units[uKey] = { key: uKey, name: uName, code: p.unit_code, students: {}, portfolioCount: 0 };
+        schoolsMap[sKey].courses[cKey].modules[mKey].units[uKey] = { key: uKey, name: uName, code: p.unit_code, students: {}, items: [] };
       }
-      schoolsMap[sKey].courses[cKey].modules[mKey].units[uKey].portfolioCount += 1;
+      schoolsMap[sKey].courses[cKey].modules[mKey].units[uKey].items.push(p);
 
       const stKey = String(p.learner);
       if (!schoolsMap[sKey].courses[cKey].modules[mKey].units[uKey].students[stKey]) {
@@ -159,22 +178,45 @@ const AdminPortfolioList = () => {
 
   const getStatusStyle = (status) => {
     switch (status) {
-      case 'SUBMITTED': return 'bg-blue-50 text-blue-600 border-blue-100';
-      case 'EVALUATED': return 'bg-emerald-50 text-emerald-600 border-emerald-100';
-      case 'DRAFT': return 'bg-slate-50 text-slate-400 border-slate-100';
-      case 'REDO': return 'bg-red-50 text-red-600 border-red-100';
-      default: return 'bg-slate-50 text-slate-500 border-slate-100';
+      case 'SUBMITTED': return 'bg-blue-50 text-blue-700 border-blue-200';
+      case 'EVALUATED': return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      case 'DRAFT': return 'bg-slate-100 text-slate-500 border-slate-200';
+      case 'REDO': return 'bg-red-50 text-red-700 border-red-200';
+      default: return 'bg-slate-50 text-slate-500 border-slate-200';
     }
   };
 
   const getStatusIcon = (status) => {
     switch (status) {
-      case 'SUBMITTED': return <Clock size={13} />;
-      case 'EVALUATED': return <CheckCircle2 size={13} />;
-      case 'DRAFT': return <FileText size={13} />;
-      case 'REDO': return <AlertCircle size={13} />;
+      case 'SUBMITTED': return <Clock size={12} />;
+      case 'EVALUATED': return <CheckCircle2 size={12} />;
+      case 'DRAFT': return <FileText size={12} />;
+      case 'REDO': return <AlertCircle size={12} />;
       default: return null;
     }
+  };
+
+  const StatusPills = ({ items }) => {
+    const c = countStatus(items);
+    return (
+      <div className="flex flex-wrap items-center gap-1.5 pt-2">
+        {c.evaluated > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[10px] font-black">
+            {c.evaluated} Evaluated
+          </span>
+        )}
+        {c.submitted > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 text-[10px] font-black">
+            {c.submitted} Submitted
+          </span>
+        )}
+        {c.redo > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-700 text-[10px] font-black">
+            {c.redo} Redo
+          </span>
+        )}
+      </div>
+    );
   };
 
   if (loading) return (
@@ -185,35 +227,93 @@ const AdminPortfolioList = () => {
 
   return (
     <div className="space-y-6 animate-in fade-in duration-500 pb-20">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+      {/* Hero Banner */}
+      <div className="bg-gradient-to-r from-slate-900 via-[#0b1548] to-[#0000FE] rounded-[28px] p-6 sm:p-8 text-white shadow-xl shadow-blue-900/10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div>
-          <h1 className="text-3xl font-black text-slate-800 tracking-tight">Institutional Portfolios</h1>
-          <p className="text-slate-500 font-medium text-sm mt-1">
-            Browse submissions by School, Course, Module, Unit, and Student (CDACC / Reg No).
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/10 border border-white/15 rounded-full text-[10px] font-black uppercase tracking-widest text-blue-200 mb-2">
+            <ShieldCheck size={12} /> Portfolio Registry &amp; Verification
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Institutional Portfolios</h1>
+          <p className="text-blue-100/80 font-medium text-sm mt-1">
+            Drill down by School, Course, Module, Unit, and Student (CDACC / College Reg No).
           </p>
         </div>
 
-        <div className="flex items-center bg-slate-100 p-1 rounded-2xl shrink-0">
+        <div className="flex items-center bg-white/10 backdrop-blur-sm p-1.5 rounded-2xl border border-white/15 shrink-0 self-start lg:self-auto">
           <button
             onClick={() => setViewMode('hierarchy')}
-            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${
-              viewMode === 'hierarchy' ? 'bg-white text-[#0000FE] shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+              viewMode === 'hierarchy' ? 'bg-white text-[#0000FE] shadow-md' : 'text-white/80 hover:text-white'
             }`}
           >
             <LayoutGrid size={14} />
-            Hierarchy View
+            Hierarchy
           </button>
           <button
             onClick={() => setViewMode('table')}
-            className={`px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${
-              viewMode === 'table' ? 'bg-white text-[#0000FE] shadow-sm' : 'text-slate-500 hover:text-slate-700'
+            className={`px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider flex items-center gap-1.5 transition-all ${
+              viewMode === 'table' ? 'bg-white text-[#0000FE] shadow-md' : 'text-white/80 hover:text-white'
             }`}
           >
             <List size={14} />
-            All Portfolios ({filteredPortfolios.length})
+            All ({filteredPortfolios.length})
           </button>
         </div>
+      </div>
+
+      {/* KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          onClick={() => setStatusFilter('')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${statusFilter === '' ? 'border-blue-300 ring-2 ring-blue-500/10 shadow-sm' : 'border-slate-100 hover:border-blue-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0000FE] flex items-center justify-center shrink-0">
+            <FileText size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{stats.total}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Total Portfolios</p>
+          </div>
+        </button>
+
+        <button
+          onClick={() => setStatusFilter(statusFilter === 'EVALUATED' ? '' : 'EVALUATED')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${statusFilter === 'EVALUATED' ? 'border-emerald-300 ring-2 ring-emerald-500/10 shadow-sm' : 'border-slate-100 hover:border-emerald-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <CheckCircle2 size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{stats.evaluated}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Evaluated</p>
+          </div>
+        </button>
+
+        <button
+          onClick={() => setStatusFilter(statusFilter === 'SUBMITTED' ? '' : 'SUBMITTED')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${statusFilter === 'SUBMITTED' ? 'border-blue-300 ring-2 ring-blue-500/10 shadow-sm' : 'border-slate-100 hover:border-blue-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <Clock size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{stats.submitted}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Awaiting Review</p>
+          </div>
+        </button>
+
+        <button
+          onClick={() => setStatusFilter(statusFilter === 'REDO' ? '' : 'REDO')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${statusFilter === 'REDO' ? 'border-amber-300 ring-2 ring-amber-500/10 shadow-sm' : 'border-slate-100 hover:border-amber-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <AlertCircle size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{stats.attention}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Draft / Redo</p>
+          </div>
+        </button>
       </div>
 
       {/* Search & Status Filter Bar */}
@@ -225,13 +325,13 @@ const AdminPortfolioList = () => {
             placeholder="Search by CDACC reg no, reg no, student name, school, course, or unit..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-bold text-xs text-slate-700"
+            className="w-full pl-10 pr-4 py-2.5 bg-slate-50 border border-slate-200/70 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-bold text-xs text-slate-700"
           />
         </div>
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
-          className="px-4 py-2.5 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none font-bold text-xs text-slate-600"
+          className="px-4 py-2.5 bg-slate-50 border border-slate-200/70 rounded-xl focus:outline-none font-bold text-xs text-slate-600"
         >
           <option value="">All Statuses</option>
           <option value="DRAFT">Draft</option>
@@ -243,12 +343,13 @@ const AdminPortfolioList = () => {
 
       {viewMode === 'hierarchy' ? (
         <div className="space-y-5">
-          {/* Breadcrumb Bar */}
-          <div className="bg-white rounded-2xl px-5 py-3.5 border border-slate-100 shadow-xs flex flex-wrap items-center gap-2 text-xs font-bold">
+          {/* Interactive Breadcrumb */}
+          <div className="bg-white rounded-2xl px-4 py-3 border border-slate-200/70 shadow-xs flex flex-wrap items-center gap-1.5 text-xs font-bold">
             <button
               onClick={() => resetToLevel('root')}
-              className={`px-2.5 py-1 rounded-lg transition-all ${!activeSchool ? 'bg-[#0000FE] text-white' : 'text-slate-500 hover:bg-slate-100'}`}
+              className={`px-3 py-1.5 rounded-xl transition-all flex items-center gap-1.5 ${!activeSchool ? 'bg-[#0000FE] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
             >
+              <SchoolIcon size={13} />
               All Schools
             </button>
             {activeSchool && (
@@ -256,7 +357,7 @@ const AdminPortfolioList = () => {
                 <ChevronRight size={14} className="text-slate-300" />
                 <button
                   onClick={() => resetToLevel('school')}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${!activeCourse ? 'bg-[#0000FE] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  className={`px-3 py-1.5 rounded-xl transition-all ${!activeCourse ? 'bg-[#0000FE] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
                   {activeSchool.name}
                 </button>
@@ -267,7 +368,7 @@ const AdminPortfolioList = () => {
                 <ChevronRight size={14} className="text-slate-300" />
                 <button
                   onClick={() => resetToLevel('course')}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${!activeModule ? 'bg-[#0000FE] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  className={`px-3 py-1.5 rounded-xl transition-all ${!activeModule ? 'bg-[#0000FE] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
                   {activeCourse.name}
                 </button>
@@ -278,7 +379,7 @@ const AdminPortfolioList = () => {
                 <ChevronRight size={14} className="text-slate-300" />
                 <button
                   onClick={() => resetToLevel('module')}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${!activeUnit ? 'bg-[#0000FE] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  className={`px-3 py-1.5 rounded-xl transition-all ${!activeUnit ? 'bg-[#0000FE] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
                   {activeModule.name}
                 </button>
@@ -289,7 +390,7 @@ const AdminPortfolioList = () => {
                 <ChevronRight size={14} className="text-slate-300" />
                 <button
                   onClick={() => resetToLevel('unit')}
-                  className={`px-2.5 py-1 rounded-lg transition-all ${!activeStudent ? 'bg-[#0000FE] text-white' : 'text-slate-600 hover:bg-slate-100'}`}
+                  className={`px-3 py-1.5 rounded-xl transition-all ${!activeStudent ? 'bg-[#0000FE] text-white shadow-sm' : 'text-slate-600 hover:bg-slate-100'}`}
                 >
                   {activeUnit.name}
                 </button>
@@ -298,7 +399,7 @@ const AdminPortfolioList = () => {
             {activeStudent && (
               <>
                 <ChevronRight size={14} className="text-slate-300" />
-                <span className="px-2.5 py-1 rounded-lg bg-[#0000FE] text-white">
+                <span className="px-3 py-1.5 rounded-xl bg-[#0000FE] text-white shadow-sm">
                   {activeStudent.name} ({activeStudent.primaryId})
                 </span>
               </>
@@ -308,7 +409,7 @@ const AdminPortfolioList = () => {
           {/* Level 1: Schools */}
           {!activeSchool && (
             Object.values(hierarchy).length === 0 ? (
-              <div className="bg-white rounded-[28px] p-14 text-center border border-slate-100 text-slate-400 font-bold text-sm">
+              <div className="bg-white rounded-[28px] p-16 text-center border border-slate-100 text-slate-400 font-bold text-sm">
                 No portfolios found matching your filters.
               </div>
             ) : (
@@ -317,9 +418,10 @@ const AdminPortfolioList = () => {
                   <button
                     key={sch.key}
                     onClick={() => setSelectedSchoolKey(sch.key)}
-                    className="text-left bg-white hover:border-blue-300 border border-slate-100 rounded-[24px] p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-5 group"
+                    className="text-left bg-white hover:border-blue-300 border border-slate-200/80 rounded-[24px] p-6 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4 group relative overflow-hidden"
                   >
-                    <div className="flex items-start justify-between gap-3">
+                    <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-[#0000FE] to-indigo-500 opacity-80 group-hover:opacity-100" />
+                    <div className="flex items-start justify-between gap-3 pt-1">
                       <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0000FE] flex items-center justify-center group-hover:bg-[#0000FE] group-hover:text-white transition-all">
                         <SchoolIcon size={22} />
                       </div>
@@ -330,8 +432,9 @@ const AdminPortfolioList = () => {
                     <div>
                       <h3 className="text-lg font-black text-slate-800">{sch.name}</h3>
                       <p className="text-xs font-bold text-slate-400 mt-1">
-                        {sch.studentSet.size} Students &bull; {sch.portfolioCount} Portfolios
+                        {sch.studentSet.size} Students &bull; {sch.items.length} Portfolios
                       </p>
+                      <StatusPills items={sch.items} />
                     </div>
                   </button>
                 ))}
@@ -346,9 +449,10 @@ const AdminPortfolioList = () => {
                 <button
                   key={crs.key}
                   onClick={() => setSelectedCourseKey(crs.key)}
-                  className="text-left bg-white hover:border-blue-300 border border-slate-100 rounded-[24px] p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-5 group"
+                  className="text-left bg-white hover:border-indigo-300 border border-slate-200/80 rounded-[24px] p-6 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4 group relative overflow-hidden"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-indigo-600 to-purple-500 opacity-80 group-hover:opacity-100" />
+                  <div className="flex items-start justify-between gap-3 pt-1">
                     <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:bg-indigo-600 group-hover:text-white transition-all">
                       <GraduationCap size={22} />
                     </div>
@@ -359,8 +463,9 @@ const AdminPortfolioList = () => {
                   <div>
                     <h3 className="text-lg font-black text-slate-800">{crs.name}</h3>
                     <p className="text-xs font-bold text-slate-400 mt-1">
-                      {crs.studentSet.size} Students &bull; {crs.portfolioCount} Portfolios
+                      {crs.studentSet.size} Students &bull; {crs.items.length} Portfolios
                     </p>
+                    <StatusPills items={crs.items} />
                   </div>
                 </button>
               ))}
@@ -374,9 +479,10 @@ const AdminPortfolioList = () => {
                 <button
                   key={mod.key}
                   onClick={() => setSelectedModuleKey(mod.key)}
-                  className="text-left bg-white hover:border-blue-300 border border-slate-100 rounded-[24px] p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-5 group"
+                  className="text-left bg-white hover:border-emerald-300 border border-slate-200/80 rounded-[24px] p-6 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4 group relative overflow-hidden"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500 opacity-80 group-hover:opacity-100" />
+                  <div className="flex items-start justify-between gap-3 pt-1">
                     <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:bg-emerald-600 group-hover:text-white transition-all">
                       <Layers size={22} />
                     </div>
@@ -387,8 +493,9 @@ const AdminPortfolioList = () => {
                   <div>
                     <h3 className="text-lg font-black text-slate-800">{mod.name}</h3>
                     <p className="text-xs font-bold text-slate-400 mt-1">
-                      {mod.studentSet.size} Students &bull; {mod.portfolioCount} Portfolios
+                      {mod.studentSet.size} Students &bull; {mod.items.length} Portfolios
                     </p>
+                    <StatusPills items={mod.items} />
                   </div>
                 </button>
               ))}
@@ -402,9 +509,10 @@ const AdminPortfolioList = () => {
                 <button
                   key={un.key}
                   onClick={() => setSelectedUnitKey(un.key)}
-                  className="text-left bg-white hover:border-blue-300 border border-slate-100 rounded-[24px] p-6 shadow-xs hover:shadow-md transition-all flex flex-col justify-between gap-5 group"
+                  className="text-left bg-white hover:border-amber-300 border border-slate-200/80 rounded-[24px] p-6 shadow-xs hover:shadow-lg hover:-translate-y-0.5 transition-all flex flex-col justify-between gap-4 group relative overflow-hidden"
                 >
-                  <div className="flex items-start justify-between gap-3">
+                  <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500 opacity-80 group-hover:opacity-100" />
+                  <div className="flex items-start justify-between gap-3 pt-1">
                     <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:bg-amber-600 group-hover:text-white transition-all">
                       <BookOpen size={22} />
                     </div>
@@ -415,24 +523,26 @@ const AdminPortfolioList = () => {
                   <div>
                     <h3 className="text-base font-black text-slate-800">{un.name}</h3>
                     <p className="text-xs font-bold text-slate-400 mt-1">
-                      {un.portfolioCount} Submitted/Draft Portfolios
+                      {un.items.length} Portfolios
                     </p>
+                    <StatusPills items={un.items} />
                   </div>
                 </button>
               ))}
             </div>
           )}
 
-          {/* Level 5: Students in Unit (Using CDACC Reg No when available) */}
+          {/* Level 5: Students in Unit */}
           {activeUnit && !activeStudent && (
-            <div className="bg-white rounded-[28px] border border-slate-100 shadow-xs overflow-hidden">
-              <div className="p-5 border-b border-slate-100 flex items-center justify-between">
-                <h3 className="text-sm font-black text-slate-800 uppercase tracking-wider">
-                  Students in {activeUnit.name} ({Object.keys(activeUnit.students).length})
-                </h3>
+            <div className="bg-white rounded-[28px] border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-5 sm:p-6 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-base font-black text-slate-800">{activeUnit.name}</h3>
+                  <p className="text-xs font-bold text-slate-400">{Object.keys(activeUnit.students).length} Students with Portfolios</p>
+                </div>
                 <button
                   onClick={() => resetToLevel('module')}
-                  className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-black flex items-center gap-1"
+                  className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl text-xs font-black flex items-center gap-1.5"
                 >
                   <ArrowLeft size={13} /> Back to Units
                 </button>
@@ -445,8 +555,8 @@ const AdminPortfolioList = () => {
                     className="w-full text-left p-5 hover:bg-blue-50/40 transition-all flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                   >
                     <div className="flex items-center gap-4">
-                      <div className="w-11 h-11 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0">
-                        <User size={20} />
+                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-black text-xs flex items-center justify-center shrink-0 shadow-sm">
+                        {getInitials(st.name)}
                       </div>
                       <div>
                         <p className="font-black text-slate-800 text-sm">{st.name}</p>
@@ -469,6 +579,7 @@ const AdminPortfolioList = () => {
                       </div>
                     </div>
                     <div className="flex items-center gap-3">
+                      <StatusPills items={st.portfolios} />
                       <span className="px-3 py-1 bg-blue-50 text-[#0000FE] rounded-full text-xs font-black">
                         {st.portfolios.length} Portfolio{st.portfolios.length !== 1 ? 's' : ''}
                       </span>
@@ -482,38 +593,46 @@ const AdminPortfolioList = () => {
 
           {/* Level 6: Student's Portfolios in Unit */}
           {activeStudent && (
-            <div className="bg-white rounded-[28px] border border-slate-100 shadow-xs overflow-hidden">
-              <div className="p-6 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-lg font-black text-slate-800">{activeStudent.name}</h3>
-                  <p className="text-xs font-bold text-slate-500 mt-0.5">
-                    {activeStudent.isCdacc ? `CDACC Reg No: ${activeStudent.primaryId}` : `Reg No: ${activeStudent.primaryId}`} &bull; {activeUnit.name}
-                  </p>
+            <div className="bg-white rounded-[28px] border border-slate-200/80 shadow-sm overflow-hidden">
+              <div className="p-6 bg-slate-50/70 border-b border-slate-100 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-4">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-black text-sm flex items-center justify-center shrink-0">
+                    {getInitials(activeStudent.name)}
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-black text-slate-800">{activeStudent.name}</h3>
+                    <div className="flex items-center gap-2 flex-wrap mt-0.5">
+                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black font-mono ${activeStudent.isCdacc ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'}`}>
+                        {activeStudent.isCdacc ? `CDACC: ${activeStudent.primaryId}` : `REG: ${activeStudent.primaryId}`}
+                      </span>
+                      <span className="text-xs font-bold text-slate-400">{activeUnit.name}</span>
+                    </div>
+                  </div>
                 </div>
                 <button
                   onClick={() => resetToLevel('unit')}
-                  className="px-3.5 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 rounded-xl text-xs font-black flex items-center gap-1.5"
+                  className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-100 text-slate-600 rounded-xl text-xs font-black flex items-center gap-1.5"
                 >
                   <ArrowLeft size={14} /> Back to Students
                 </button>
               </div>
               <div className="divide-y divide-slate-100">
                 {activeStudent.portfolios.map((p) => (
-                  <div key={p.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/50">
+                  <div key={p.id} className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-slate-50/60 transition-colors">
                     <div>
                       <p className="font-black text-slate-800 text-sm">{p.title}</p>
                       <p className="text-xs font-bold text-slate-400 mt-0.5">
-                        {p.element_display || 'General'} &bull; {p.evidence_count} Evidence item(s) &bull; {new Date(p.updated_at).toLocaleDateString()}
+                        {p.element_display || 'General'} &bull; {p.evidence_count} Evidence item(s) &bull; Updated {new Date(p.updated_at).toLocaleDateString()}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5">
                       <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider border ${getStatusStyle(p.status)}`}>
                         {getStatusIcon(p.status)}
                         {p.status}
                       </span>
                       <Link
                         to={`/portfolios/${p.id}`}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-blue-50 text-[#0000FE] hover:bg-[#0000FE] hover:text-white rounded-xl text-xs font-black transition-all"
+                        className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0000FE] hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-xs transition-all"
                       >
                         <Eye size={14} /> View
                       </Link>
@@ -532,12 +651,12 @@ const AdminPortfolioList = () => {
           )}
         </div>
       ) : (
-        /* Classic Flat Table View */
-        <div className="bg-white rounded-[32px] shadow-sm border border-slate-100 overflow-hidden">
+        /* Flat Table View */
+        <div className="bg-white rounded-[28px] shadow-sm border border-slate-200/80 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="bg-slate-50/50 border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
+                <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase tracking-widest text-slate-400">
                   <th className="px-6 py-4">Student (CDACC / Reg)</th>
                   <th className="px-6 py-4">School / Course / Module</th>
                   <th className="px-6 py-4">Unit &amp; Portfolio</th>
@@ -549,11 +668,11 @@ const AdminPortfolioList = () => {
                 {filteredPortfolios.map((p) => {
                   const ident = getStudentIdentifier(p);
                   return (
-                    <tr key={p.id} className="hover:bg-slate-50/30 transition-all">
+                    <tr key={p.id} className="hover:bg-blue-50/20 transition-all">
                       <td className="px-6 py-4">
-                        <p className="font-bold text-slate-800 text-sm">{p.learner_display}</p>
+                        <p className="font-black text-slate-800 text-sm">{p.learner_display}</p>
                         {ident.isCdacc ? (
-                          <span className="inline-block mt-0.5 px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded text-[10px] font-black font-mono">
+                          <span className="inline-block mt-0.5 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-black font-mono">
                             CDACC: {ident.primary}
                           </span>
                         ) : (
@@ -577,13 +696,13 @@ const AdminPortfolioList = () => {
                       <td className="px-6 py-4 text-right flex items-center justify-end gap-2">
                         <Link
                           to={`/portfolios/${p.id}`}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-slate-50 text-slate-600 font-bold text-xs rounded-xl hover:bg-[#0000FE] hover:text-white transition-all border border-slate-100"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-[#0000FE] text-white font-black text-xs rounded-xl hover:bg-blue-700 transition-all shadow-xs"
                         >
                           <Eye size={14} /> View
                         </Link>
                         <button
                           onClick={() => handleDownload(p.id, ident.primary)}
-                          className="p-2 bg-slate-50 text-slate-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all border border-slate-100"
+                          className="p-2 bg-slate-100 text-slate-600 rounded-xl hover:bg-emerald-600 hover:text-white transition-all"
                           title="Download PDF"
                         >
                           <Download size={14} />
