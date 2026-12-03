@@ -224,6 +224,25 @@ class AuthController {
                 }
             } catch (\Throwable $e) {}
 
+            // Pre-fetch registered units for students
+            $registeredUnitsByStudent = [];
+            try {
+                $regRows = $db->query('SELECT r.student_id, r.unit_id, r.status, un.code, un.name, s.name as semester_name
+                                       FROM academic_unitregistration r
+                                       INNER JOIN academic_unit un ON r.unit_id = un.id
+                                       LEFT JOIN academic_semester s ON un.semester_id = s.id
+                                       ORDER BY un.code ASC')->fetchAll() ?: [];
+                foreach ($regRows as $rr) {
+                    $registeredUnitsByStudent[(int)$rr['student_id']][] = [
+                        'unit_id' => (int)$rr['unit_id'],
+                        'code' => $rr['code'],
+                        'name' => $rr['name'],
+                        'semester_name' => $rr['semester_name'],
+                        'status' => $rr['status'],
+                    ];
+                }
+            } catch (\Throwable $e) {}
+
             $results = [];
             foreach ($users as $u) {
                 $results[] = [
@@ -250,6 +269,7 @@ class AuthController {
                     'course_name' => $u['course_name'] ?? null,
                     'course_level' => $u['course_level'] ?? null,
                     'assigned_units' => $assignedUnitsByUser[(int)$u['id']] ?? [],
+                    'registered_units' => $registeredUnitsByStudent[(int)$u['id']] ?? [],
                     'assigned_courses' => $u['course_id'] ? [(int)$u['course_id']] : [],
                     'is_active' => (bool)$u['is_active'],
                     'is_staff' => (bool)$u['is_staff'],

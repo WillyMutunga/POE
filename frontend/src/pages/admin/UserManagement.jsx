@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import api from '../../api';
-import { User, Users, Plus, Search, Filter, MoreVertical, ShieldCheck, Eye, EyeOff, RefreshCw, Key, Trash2, Download, FileText, ChevronRight, ChevronDown, CheckCircle } from 'lucide-react';
+import { User, Users, Plus, Search, Filter, MoreVertical, ShieldCheck, Eye, EyeOff, RefreshCw, Key, Trash2, Download, FileText, ChevronRight, ChevronDown, CheckCircle, BookOpen, X } from 'lucide-react';
 
 const UserManagement = () => {
   const [users, setUsers] = useState([]);
@@ -26,6 +26,7 @@ const UserManagement = () => {
   const [isAddingUnit, setIsAddingUnit] = useState(false);
 
   const [selectedTranscriptStudent, setSelectedTranscriptStudent] = useState(null);
+  const [viewingUnitsStudent, setViewingUnitsStudent] = useState(null);
   const [selectedTranscriptSemesterId, setSelectedTranscriptSemesterId] = useState('');
   const [transcriptPdfUrl, setTranscriptPdfUrl] = useState(null);
   const [loadingTranscriptPdf, setLoadingTranscriptPdf] = useState(false);
@@ -244,6 +245,7 @@ const UserManagement = () => {
       });
       const response = await api.get(`/academic/registrations/?student=${editingUser.id}`);
       setStudentRegistrations(response.data);
+      fetchData();
       showToast(`Registered student for ${selectedBatchUnits.length} units successfully!`, 'success');
     } catch (error) {
       console.error('Error batch registering units:', error);
@@ -1112,23 +1114,74 @@ const UserManagement = () => {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-slate-50/50">
-                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400">User</th>
-                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400">Registration No.</th>
-                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400">Role</th>
-                <th className="px-8 py-5 text-[10px] font-black uppercase text-slate-400"></th>
+                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">User</th>
+                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">Registration No.</th>
+                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">Course &amp; Registered Units</th>
+                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">Role</th>
+                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400"></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-50">
-              {filteredUsers.map((u) => (
+              {filteredUsers.map((u) => {
+                const regUnits = u.registered_units || [];
+                return (
                 <tr key={u.id} className="hover:bg-slate-50/50 transition-colors group">
-                  <td className="px-8 py-5 font-bold text-slate-800">{u.full_name || u.username}</td>
-                  <td className="px-8 py-5 font-mono text-xs text-slate-500">{u.registration_number || 'N/A'}</td>
-                  <td className="px-8 py-5">
+                  <td className="px-6 py-5 font-bold text-slate-800">{u.full_name || u.username}</td>
+                  <td className="px-6 py-5 font-mono text-xs text-slate-500">
+                    <div>{u.registration_number || 'N/A'}</div>
+                    {u.cdacc_registration_number && (
+                      <span className="inline-block mt-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-black">
+                        CDACC: {u.cdacc_registration_number}
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-6 py-5">
+                    {u.role === 'STUDENT' ? (
+                      <div className="space-y-1.5">
+                        {u.course_display && (
+                          <div className="text-xs font-bold text-slate-700">
+                            {u.course_display}{u.semester_display ? ` • ${u.semester_display}` : ''}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {regUnits.slice(0, 3).map((ru) => (
+                            <span
+                              key={ru.unit_id}
+                              title={`${ru.code} - ${ru.name} (${ru.status})`}
+                              className={`px-2 py-0.5 rounded-lg text-[10px] font-black border ${
+                                ru.status === 'APPROVED'
+                                  ? 'bg-blue-50 text-[#0000FE] border-blue-200'
+                                  : 'bg-amber-50 text-amber-700 border-amber-200'
+                              }`}
+                            >
+                              {ru.code || ru.name}
+                            </span>
+                          ))}
+                          {regUnits.length > 3 && (
+                            <span className="px-2 py-0.5 rounded-lg text-[10px] font-black bg-slate-100 text-slate-600">
+                              +{regUnits.length - 3} more
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setViewingUnitsStudent(u)}
+                            className="px-2.5 py-0.5 rounded-lg text-[10px] font-black bg-slate-100 hover:bg-[#0000FE] hover:text-white text-slate-600 transition-all inline-flex items-center gap-1"
+                          >
+                            <BookOpen size={11} />
+                            {regUnits.length > 0 ? `View All (${regUnits.length})` : 'No Units (Assign)'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400 font-medium">{u.course_display || '—'}</span>
+                    )}
+                  </td>
+                  <td className="px-6 py-5">
                     <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${roleColors[u.role] || 'bg-slate-100 text-slate-600'}`}>
                       {u.role}
                     </span>
                   </td>
-                  <td className="px-8 py-5 text-right">
+                  <td className="px-6 py-5 text-right">
                     {u.role === 'STUDENT' && (
                       <>
                         <button 
@@ -1156,7 +1209,8 @@ const UserManagement = () => {
                     <button onClick={() => handleDeleteUser(u.id)} className="p-2 text-slate-300 hover:text-red-500" title="Delete User"><Trash2 size={18} /></button>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -1189,6 +1243,85 @@ const UserManagement = () => {
           </div>
           <button type="button" onClick={() => setToast(null)} className="text-slate-400 hover:text-white font-bold text-xs ml-2">✕</button>
         </div>
+      )}
+
+      {/* View Registered Units Modal */}
+      {viewingUnitsStudent && createPortal(
+        <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] flex items-center justify-center p-4 overflow-y-auto">
+          <div className="bg-white rounded-[32px] w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh]">
+            <div className="p-6 sm:p-8 border-b border-slate-100 flex justify-between items-center">
+              <div>
+                <h2 className="text-xl font-black text-slate-800">Registered Units</h2>
+                <p className="text-xs font-bold text-slate-500 mt-0.5">
+                  {viewingUnitsStudent.full_name || viewingUnitsStudent.username} &bull;{' '}
+                  {viewingUnitsStudent.cdacc_registration_number
+                    ? `CDACC: ${viewingUnitsStudent.cdacc_registration_number}`
+                    : (viewingUnitsStudent.registration_number || 'No Reg No')}
+                </p>
+              </div>
+              <button onClick={() => setViewingUnitsStudent(null)} className="text-slate-400 hover:text-slate-600 p-1">
+                <X size={20} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-6 sm:p-8">
+              {(viewingUnitsStudent.registered_units || []).length === 0 ? (
+                <div className="p-10 text-center bg-slate-50 rounded-2xl border border-slate-100 text-xs font-bold text-slate-400">
+                  This student has no registered units yet.
+                </div>
+              ) : (
+                <div className="border border-slate-100 rounded-2xl overflow-hidden">
+                  <table className="w-full text-left border-collapse text-xs">
+                    <thead>
+                      <tr className="bg-slate-50 border-b border-slate-100 text-[10px] font-black uppercase text-slate-400">
+                        <th className="px-4 py-3">Code</th>
+                        <th className="px-4 py-3">Unit Name</th>
+                        <th className="px-4 py-3">Module</th>
+                        <th className="px-4 py-3 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-50">
+                      {viewingUnitsStudent.registered_units.map((ru) => (
+                        <tr key={ru.unit_id}>
+                          <td className="px-4 py-3 font-mono font-bold text-slate-700">{ru.code}</td>
+                          <td className="px-4 py-3 font-bold text-slate-800">{ru.name}</td>
+                          <td className="px-4 py-3 text-slate-500 font-medium">{ru.semester_name || '—'}</td>
+                          <td className="px-4 py-3 text-center">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                              ru.status === 'APPROVED' ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'
+                            }`}>
+                              {ru.status}
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+            <div className="p-5 border-t border-slate-100 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  const st = viewingUnitsStudent;
+                  setViewingUnitsStudent(null);
+                  setEditingUser(st);
+                }}
+                className="px-5 py-2.5 bg-[#0000FE] hover:bg-blue-700 text-white font-black rounded-xl text-xs uppercase tracking-wider"
+              >
+                Manage / Assign Units
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewingUnitsStudent(null)}
+                className="px-5 py-2.5 bg-slate-100 text-slate-600 font-black rounded-xl text-xs uppercase tracking-wider"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
       )}
 
       {/* View Transcript Modal */}
