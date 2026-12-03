@@ -501,7 +501,7 @@ const UserManagement = () => {
       {isAdding && createPortal(
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
           <div className="min-h-full flex items-center justify-center py-8">
-            <div className="bg-white rounded-[32px] w-full max-w-lg shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative">
+            <div className="bg-white rounded-[32px] w-full max-w-3xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative">
               <div className="p-8 border-b border-slate-50 flex justify-between items-center sticky top-0 bg-white z-10 shadow-sm">
                 <div>
                   <h2 className="text-2xl font-black text-slate-800 tracking-tight">Create Account</h2>
@@ -650,7 +650,7 @@ const UserManagement = () => {
                         {courses
                           .filter(c => !filterSchool || ((c.school ?? c.school_id ?? '')).toString() === filterSchool.toString())
                           .map(c => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
+                            <option key={c.id} value={c.id}>{c.name}{c.level_display ? ` (${c.level_display})` : ''}</option>
                           ))}
                       </select>
                     </div>
@@ -698,7 +698,7 @@ const UserManagement = () => {
                         {courses
                           .filter(c => !filterSchool || ((c.school ?? c.school_id ?? '')).toString() === filterSchool.toString())
                           .map(c => (
-                            <option key={c.id} value={c.id}>{c.name}</option>
+                            <option key={c.id} value={c.id}>{c.name}{c.level_display ? ` (${c.level_display})` : ''}</option>
                           ))}
                       </select>
                     </div>
@@ -725,7 +725,7 @@ const UserManagement = () => {
       {editingUser && createPortal(
         <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm z-[100] overflow-y-auto p-4 md:p-8 animate-in fade-in duration-200">
           <div className="min-h-full flex items-center justify-center py-8">
-            <div className="bg-white rounded-[32px] w-full max-w-md shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative">
+            <div className="bg-white rounded-[32px] w-full max-w-3xl shadow-2xl overflow-hidden animate-in slide-in-from-bottom-8 duration-300 relative">
               <div className="p-8 border-b border-slate-50 sticky top-0 bg-white z-10 shadow-sm">
                 <h2 className="text-2xl font-black text-slate-800 tracking-tight">Edit User</h2>
                 <p className="text-slate-500 font-medium text-sm">Updating profile for {editingUser.username}</p>
@@ -807,7 +807,7 @@ const UserManagement = () => {
                         className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none font-bold"
                       >
                         <option value="">Select Course</option>
-                        {courses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                        {courses.map(c => <option key={c.id} value={c.id}>{c.name}{c.level_display ? ` (${c.level_display})` : ''}</option>)}
                       </select>
                     </div>
 
