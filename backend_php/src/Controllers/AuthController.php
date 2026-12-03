@@ -589,8 +589,32 @@ class AuthController {
             }
 
             $db = Database::getConnection();
-            $db->prepare('DELETE FROM academic_unit_instructors WHERE user_id = ?')->execute([$id]);
-            $db->prepare('DELETE FROM academic_unitregistration WHERE student_id = ?')->execute([$id]);
+            $cleanupQueries = [
+                'DELETE FROM academic_unit_instructors WHERE user_id = ?',
+                'DELETE FROM academic_unitregistration WHERE student_id = ?',
+                'UPDATE academic_unitregistration SET approved_by_id = NULL WHERE approved_by_id = ?',
+                'DELETE FROM academic_shortcourse_enrollment WHERE student_id = ?',
+                'DELETE FROM academic_studynote_progress WHERE student_id = ?',
+                'DELETE FROM academic_studentmark WHERE student_id = ?',
+                'DELETE FROM notifications_notification WHERE user_id = ?',
+                'UPDATE academic_course SET instructor_id = NULL WHERE instructor_id = ?',
+                'UPDATE academic_onlineexam SET created_by_id = NULL WHERE created_by_id = ?',
+                'UPDATE academic_studynote SET created_by_id = NULL WHERE created_by_id = ?',
+                'DELETE FROM poe_core_comment WHERE author_id = ?',
+                'DELETE FROM poe_core_activitylog WHERE actor_id = ?',
+                'UPDATE poe_core_assessment SET assessor_id = NULL WHERE assessor_id = ?',
+                'UPDATE poe_core_portfolio SET verifier_id = NULL WHERE verifier_id = ?',
+                'DELETE FROM poe_core_evidence WHERE portfolio_id IN (SELECT id FROM poe_core_portfolio WHERE learner_id = ?)',
+                'DELETE FROM poe_core_assessment WHERE portfolio_id IN (SELECT id FROM poe_core_portfolio WHERE learner_id = ?)',
+                'DELETE FROM poe_core_comment WHERE portfolio_id IN (SELECT id FROM poe_core_portfolio WHERE learner_id = ?)',
+                'DELETE FROM poe_core_activitylog WHERE portfolio_id IN (SELECT id FROM poe_core_portfolio WHERE learner_id = ?)',
+                'DELETE FROM poe_core_portfolio WHERE learner_id = ?',
+            ];
+            foreach ($cleanupQueries as $q) {
+                try {
+                    $db->prepare($q)->execute([$id]);
+                } catch (\Throwable $ignore) {}
+            }
             $db->prepare('DELETE FROM users_user WHERE id = ?')->execute([$id]);
             http_response_code(204);
         } catch (\Throwable $e) {
