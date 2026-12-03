@@ -444,36 +444,94 @@ const AcademicStructure = () => {
     </div>
   );
 
+  const totalSchools = schools.length;
+  const totalCourses = schools.reduce((acc, s) => acc + (s.courses?.length || 0), 0);
+  const totalSemesters = schools.reduce((acc, s) => acc + (s.courses?.reduce((cAcc, c) => cAcc + (c.semesters?.length || 0), 0) || 0), 0);
+  const totalUnits = schools.reduce((acc, s) => acc + (s.courses?.reduce((cAcc, c) => cAcc + (c.unassigned_units?.length || 0) + (c.semesters?.reduce((sum, sem) => sum + (sem.units?.length || 0), 0) || 0), 0) || 0), 0);
+
+  const getLevelBadgeStyle = (level) => {
+    if (level === 'SHORT_COURSE') return 'bg-purple-50 text-purple-700 border-purple-200';
+    if (level === 'LEVEL_6') return 'bg-blue-50 text-[#0000FE] border-blue-200';
+    if (level === 'LEVEL_5') return 'bg-emerald-50 text-emerald-700 border-emerald-200';
+    if (level === 'LEVEL_4') return 'bg-amber-50 text-amber-700 border-amber-200';
+    return 'bg-slate-100 text-slate-600 border-slate-200';
+  };
+
   return (
-    <div className="space-y-8 animate-in fade-in duration-500 pb-20">
-      <div className="flex justify-between items-end">
+    <div className="space-y-7 animate-in fade-in duration-500 pb-20">
+      {/* Header */}
+      <div className="bg-gradient-to-r from-slate-900 via-[#0b1548] to-[#0000FE] rounded-[28px] p-6 sm:p-8 text-white shadow-xl shadow-blue-900/10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
         <div>
-          <h1 className="text-3xl font-black text-slate-800 tracking-tight">Academic Structure</h1>
-          <p className="text-slate-500 font-medium">Manage schools, courses, and unit assignments.</p>
+          <span className="inline-block px-3 py-1 bg-white/10 border border-white/15 rounded-full text-[10px] font-black uppercase tracking-widest text-blue-200 mb-2">
+            Curriculum &amp; Registry
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">Academic Structure</h1>
+          <p className="text-blue-100/80 font-medium text-sm mt-1">Manage schools, courses, short courses, modules, units, and grading.</p>
         </div>
-        
-        <div className="flex items-center gap-4">
-          <div className="relative w-80">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+          <div className="relative w-full sm:w-72">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
             <input 
               type="text"
-              placeholder="Search courses or units..."
+              placeholder="Search schools, courses, or units..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 bg-white border border-slate-100 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-primary-100 transition-all font-medium text-sm"
+              className="w-full pl-10 pr-4 py-3 bg-white text-slate-800 rounded-xl shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-300 transition-all font-bold text-xs placeholder:text-slate-400"
             />
           </div>
           <button 
             onClick={() => toggleModal('school')}
-            className="flex items-center gap-2 px-6 py-3 bg-[#0000FE] text-white font-black rounded-xl shadow-lg shadow-blue-100 hover:bg-[#0000FE] transition-all"
+            className="flex items-center justify-center gap-2 px-5 py-3 bg-white text-[#0000FE] font-black rounded-xl shadow-lg hover:bg-blue-50 transition-all text-xs uppercase tracking-wider shrink-0"
           >
-            <Plus size={20} />
-            Add New School
+            <Plus size={18} />
+            Add School
           </button>
         </div>
       </div>
 
-      <div className="space-y-8">
+      {/* Summary KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0000FE] flex items-center justify-center shrink-0">
+            <SchoolIcon size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{totalSchools}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Schools</p>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <GraduationCap size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{totalCourses}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Courses</p>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <Layers size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{totalSemesters}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Semesters / Modules</p>
+          </div>
+        </div>
+        <div className="bg-white rounded-2xl p-5 border border-slate-100 shadow-xs flex items-center gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
+            <BookOpen size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{totalUnits}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Total Units</p>
+          </div>
+        </div>
+      </div>
+
+      {/* Schools Accordion List */}
+      <div className="space-y-5">
         {schools
           .filter(school => {
             if (!searchTerm) return true;
@@ -488,51 +546,47 @@ const AcademicStructure = () => {
                      )
                    );
           })
-          .map((school) => (
-          <div key={school.id} className="bg-white rounded-[40px] shadow-xl shadow-slate-200/20 border border-slate-100 overflow-hidden transition-all duration-500">
+          .map((school) => {
+            const isSchoolOpen = expandedSchool === school.id;
+            const schoolUnits = school.courses?.reduce((acc, c) => acc + (c.unassigned_units?.length || 0) + (c.semesters?.reduce((sum, s) => sum + (s.units?.length || 0), 0) || 0), 0) || 0;
+            const schoolSems = school.courses?.reduce((acc, c) => acc + (c.semesters?.length || 0), 0) || 0;
+
+            return (
+          <div key={school.id} className={`bg-white rounded-[28px] border transition-all duration-300 overflow-hidden ${isSchoolOpen ? 'border-blue-200 shadow-lg shadow-blue-900/5' : 'border-slate-200/70 shadow-xs hover:border-blue-200/80'}`}>
             <div 
-              onClick={() => setExpandedSchool(expandedSchool === school.id ? null : school.id)}
-              className={`p-10 flex items-center justify-between cursor-pointer transition-all duration-300 ${expandedSchool === school.id ? 'bg-blue-50/30' : 'hover:bg-slate-50/50'}`}
+              onClick={() => setExpandedSchool(isSchoolOpen ? null : school.id)}
+              className={`p-5 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-4 cursor-pointer transition-all ${isSchoolOpen ? 'bg-gradient-to-r from-blue-50/70 to-indigo-50/40' : 'hover:bg-slate-50/70'}`}
             >
-              <div className="flex items-center gap-6">
-                <div className={`w-16 h-16 rounded-2xl flex items-center justify-center transition-all duration-500 ${expandedSchool === school.id ? 'bg-blue-600 text-white rotate-12' : 'bg-blue-50 text-blue-600 shadow-inner'}`}>
-                  <SchoolIcon size={32} />
+              <div className="flex items-center gap-4 sm:gap-5">
+                <div className={`w-13 h-13 sm:w-14 sm:h-14 rounded-2xl flex items-center justify-center transition-all shrink-0 ${isSchoolOpen ? 'bg-[#0000FE] text-white shadow-md shadow-blue-500/20' : 'bg-blue-50 text-[#0000FE]'}`}>
+                  <SchoolIcon size={26} />
                 </div>
                 <div>
-                  <h2 className="text-2xl font-black text-slate-800 tracking-tight">{school.name}</h2>
-                  <div className="flex items-center gap-3">
-                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">SCH-{school.id.toString().padStart(3, '0')}</p>
-                    <span className="w-1 h-1 bg-slate-300 rounded-full"></span>
-                    <p className="text-xs font-bold text-primary-600">{school.courses?.length || 0} Registered Courses</p>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-0.5 bg-slate-100 text-slate-500 rounded-full text-[10px] font-black uppercase tracking-widest">
+                      SCH-{school.id.toString().padStart(3, '0')}
+                    </span>
+                    <span className="px-2.5 py-0.5 bg-blue-50 text-[#0000FE] rounded-full text-[10px] font-black">
+                      {school.courses?.length || 0} Courses
+                    </span>
+                    <span className="px-2.5 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-[10px] font-black hidden sm:inline-block">
+                      {schoolSems} Modules &bull; {schoolUnits} Units
+                    </span>
                   </div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-800 tracking-tight mt-1">{school.name}</h2>
                 </div>
               </div>
 
-              <div className="flex items-center gap-8">
-                <div className="hidden md:flex gap-8 border-r border-slate-100 pr-8">
-                  <div className="text-center">
-                    <p className="text-xl font-black text-slate-800 tracking-tighter">
-                      {school.courses?.reduce((acc, c) => acc + (c.semesters?.length || 0), 0)}
-                    </p>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Semesters</p>
-                  </div>
-                  <div className="text-center">
-                    <p className="text-xl font-black text-slate-800 tracking-tighter">
-                      {school.courses?.reduce((acc, c) => acc + (c.unassigned_units?.length || 0) + (c.semesters?.reduce((sum, s) => sum + (s.units?.length || 0), 0) || 0), 0)}
-                    </p>
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Units</p>
-                  </div>
-                </div>
-
-                <div className="flex gap-2">
+              <div className="flex items-center justify-between md:justify-end gap-3">
+                <div className="flex items-center gap-2">
                   <button 
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleModal('course', school.id);
                     }}
-                    className="px-6 py-3 bg-white text-primary-600 font-bold rounded-xl hover:bg-primary-600 hover:text-white shadow-sm border border-slate-100 transition-all flex items-center gap-2"
+                    className="px-4 py-2.5 bg-[#0000FE] text-white font-black rounded-xl hover:bg-blue-700 shadow-sm transition-all flex items-center gap-1.5 text-xs"
                   >
-                    <Plus size={18} />
+                    <Plus size={15} />
                     Add Course
                   </button>
                   <button 
@@ -540,30 +594,32 @@ const AcademicStructure = () => {
                       e.stopPropagation();
                       toggleModal('school', null, school);
                     }}
-                    className="p-3 text-slate-400 hover:text-blue-600 transition-all bg-white rounded-xl border border-slate-100 shadow-sm"
+                    className="p-2.5 text-slate-500 hover:text-blue-600 transition-all bg-white rounded-xl border border-slate-200 hover:border-blue-200"
+                    title="Edit School"
                   >
-                    <Edit3 size={18} />
+                    <Edit3 size={16} />
                   </button>
                   <button 
                     onClick={(e) => {
                       e.stopPropagation();
                       handleDelete('school', school.id);
                     }}
-                    className="p-3 text-slate-400 hover:text-red-500 transition-all bg-white rounded-xl border border-slate-100 shadow-sm"
+                    className="p-2.5 text-slate-500 hover:text-red-600 transition-all bg-white rounded-xl border border-slate-200 hover:border-red-200"
+                    title="Delete School"
                   >
-                    <Trash2 size={18} />
+                    <Trash2 size={16} />
                   </button>
                 </div>
                 
-                <div className={`transition-transform duration-500 ${expandedSchool === school.id ? 'rotate-180' : ''}`}>
-                  <ChevronDown size={28} className="text-slate-300" />
+                <div className={`p-1.5 rounded-lg text-slate-400 transition-transform duration-300 ${isSchoolOpen ? 'rotate-180 text-[#0000FE]' : ''}`}>
+                  <ChevronDown size={22} />
                 </div>
               </div>
             </div>
 
-            {expandedSchool === school.id && (
-              <div className="p-10 border-t border-slate-100 bg-slate-50/20 space-y-8 animate-in slide-in-from-top-4 fade-in duration-500">
-                <div className="grid grid-cols-1 gap-6">
+            {isSchoolOpen && (
+              <div className="p-5 sm:p-7 border-t border-slate-100 bg-slate-50/50 space-y-4 animate-in slide-in-from-top-2 fade-in duration-300">
+                <div className="grid grid-cols-1 gap-4">
               {school.courses?.filter(course => {
                 if (!searchTerm) return true;
                 return course.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -573,142 +629,129 @@ const AcademicStructure = () => {
                            unit.code.toLowerCase().includes(searchTerm.toLowerCase())
                          )
                        );
-              }).map((course) => (
-                <div key={course.id} className="border border-slate-50 rounded-[32px] overflow-hidden transition-all">
+              }).map((course) => {
+                const isCourseOpen = expandedCourse === course.id;
+                return (
+                <div key={course.id} className={`bg-white border rounded-2xl overflow-hidden transition-all ${isCourseOpen ? 'border-blue-200 shadow-md' : 'border-slate-200/80 shadow-xs hover:border-blue-200'}`}>
                   <div 
-                    onClick={() => setExpandedCourse(expandedCourse === course.id ? null : course.id)}
-                    className={`p-6 flex items-center justify-between cursor-pointer transition-all ${expandedCourse === course.id ? 'bg-slate-50' : 'hover:bg-slate-50/50'}`}
+                    onClick={() => setExpandedCourse(isCourseOpen ? null : course.id)}
+                    className={`p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-4 cursor-pointer transition-all ${isCourseOpen ? 'bg-blue-50/30' : 'hover:bg-slate-50/60'}`}
                   >
-                    <div className="flex items-center gap-4">
-                      <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-slate-400 shadow-sm">
+                    <div className="flex items-start sm:items-center gap-4 min-w-0">
+                      <div className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${isCourseOpen ? 'bg-[#0000FE] text-white' : 'bg-slate-100 text-slate-600'}`}>
                         <GraduationCap size={20} />
                       </div>
-                      <div>
-                        <h3 className="font-bold text-slate-800">{course.name}</h3>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{course.level_display}</p>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider border ${getLevelBadgeStyle(course.level)}`}>
+                            {course.level_display}
+                          </span>
+                          <span className="text-[11px] font-bold text-slate-400">
+                            {course.semesters?.length || 0} Modules
+                          </span>
+                        </div>
+                        <h3 className="font-black text-slate-800 text-base mt-1 truncate">{course.name}</h3>
                       </div>
                     </div>
-                    <div className="flex items-center gap-6">
-                      <span className="text-xs font-bold text-slate-400">{course.semesters?.length || 0} Semesters</span>
+
+                    <div className="flex flex-wrap items-center gap-2">
                       <button 
                         onClick={(e) => {
                           e.stopPropagation();
                           handleViewCourseDetails(course);
                         }}
-                        className="px-4 py-2 bg-slate-50 text-slate-600 text-[10px] font-black uppercase tracking-widest rounded-lg hover:bg-primary-50 hover:text-primary-600 transition-all border border-slate-100"
+                        className="px-3 py-2 bg-slate-100 hover:bg-[#0000FE] hover:text-white text-slate-700 text-[11px] font-black uppercase tracking-wider rounded-xl transition-all"
                       >
-                        View Details
+                        Students &amp; Details
                       </button>
                       <button 
                         onClick={(e) => {
                           e.stopPropagation();
                           handleManageGradingSystem(course);
                         }}
-                        className="px-4 py-2 bg-indigo-50 text-indigo-600 text-[10px] font-black uppercase tracking-widest rounded-lg hover:bg-indigo-600 hover:text-white transition-all border border-indigo-100"
+                        className="px-3 py-2 bg-indigo-50 text-indigo-700 text-[11px] font-black uppercase tracking-wider rounded-xl hover:bg-indigo-600 hover:text-white transition-all border border-indigo-100"
                       >
                         Grading
                       </button>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleModal('bulkUpload', null, course);
-                        }}
-                        className="p-2 text-slate-300 hover:text-emerald-600 transition-all"
-                        title="Bulk Upload Students"
-                      >
-                        <Users size={18} />
-                      </button>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleModal('bulkUnitUpload', course.id);
-                        }}
-                        className="p-2 text-slate-300 hover:text-indigo-600 transition-all"
-                        title="Bulk Upload Units"
-                      >
-                        <ClipboardList size={18} />
-                      </button>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          toggleModal('course', null, course);
-                        }}
-                        className="p-2 text-slate-300 hover:text-blue-600 transition-all"
-                      >
-                        <Edit3 size={18} />
-                      </button>
-                      <button 
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDelete('course', course.id);
-                        }}
-                        className="p-2 text-slate-300 hover:text-red-500 transition-all"
-                      >
-                        <Trash2 size={18} />
-                      </button>
-                      <div className="flex items-center gap-1">
+
+                      {/* Compact Bulk & Export Pill Group */}
+                      <div className="flex items-center bg-slate-50 border border-slate-200/80 rounded-xl p-1 gap-0.5">
                         <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload('course-units', course.id, course.name);
-                          }}
-                          className="w-10 h-10 bg-slate-50 text-slate-400 rounded-xl flex items-center justify-center hover:bg-blue-600 hover:text-white transition-all shadow-sm border border-slate-100"
+                          onClick={(e) => { e.stopPropagation(); toggleModal('bulkUpload', null, course); }}
+                          className="p-1.5 text-slate-500 hover:text-emerald-600 hover:bg-white rounded-lg transition-all"
+                          title="Bulk Upload Students"
+                        >
+                          <Users size={15} />
+                        </button>
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); toggleModal('bulkUnitUpload', course.id); }}
+                          className="p-1.5 text-slate-500 hover:text-indigo-600 hover:bg-white rounded-lg transition-all"
+                          title="Bulk Upload Units"
+                        >
+                          <ClipboardList size={15} />
+                        </button>
+                        <span className="w-px h-4 bg-slate-200 mx-0.5" />
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); handleDownload('course-units', course.id, course.name); }}
+                          className="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-white rounded-lg transition-all"
                           title="Download Units (CSV)"
                         >
-                          <Download size={18} />
+                          <Download size={15} />
                         </button>
                         <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload('course-units-pdf', course.id, course.name);
-                          }}
-                          className="w-10 h-10 bg-blue-50 text-blue-600 rounded-xl flex items-center justify-center hover:bg-blue-600 hover:text-white transition-all shadow-sm border border-blue-100"
+                          onClick={(e) => { e.stopPropagation(); handleDownload('course-units-pdf', course.id, course.name); }}
+                          className="p-1.5 text-blue-600 hover:bg-white rounded-lg transition-all"
                           title="Download Units (PDF)"
                         >
-                          <FileText size={18} />
+                          <FileText size={15} />
                         </button>
                         <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload('course-comprehensive', course.id, course.name);
-                          }}
-                          className="w-10 h-10 bg-purple-50 text-purple-600 rounded-xl flex items-center justify-center hover:bg-purple-600 hover:text-white transition-all shadow-sm border border-purple-100"
+                          onClick={(e) => { e.stopPropagation(); handleDownload('course-comprehensive', course.id, course.name); }}
+                          className="p-1.5 text-purple-600 hover:bg-white rounded-lg transition-all"
                           title="Download Comprehensive Structure (CSV)"
                         >
-                          <Layers size={18} />
+                          <Layers size={15} />
                         </button>
                         <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload('course-comprehensive-pdf', course.id, course.name);
-                          }}
-                          className="w-10 h-10 bg-indigo-50 text-indigo-600 rounded-xl flex items-center justify-center hover:bg-indigo-600 hover:text-white transition-all shadow-sm border border-indigo-100"
+                          onClick={(e) => { e.stopPropagation(); handleDownload('course-comprehensive-pdf', course.id, course.name); }}
+                          className="p-1.5 text-indigo-600 hover:bg-white rounded-lg transition-all"
                           title="Download Comprehensive Structure (PDF)"
                         >
-                          <BookOpen size={18} />
+                          <BookOpen size={15} />
                         </button>
                         <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload('course-students', course.id, course.name);
-                          }}
-                          className="w-10 h-10 bg-slate-50 text-slate-400 rounded-xl flex items-center justify-center hover:bg-green-600 hover:text-white transition-all shadow-sm border border-slate-100"
+                          onClick={(e) => { e.stopPropagation(); handleDownload('course-students', course.id, course.name); }}
+                          className="p-1.5 text-slate-500 hover:text-green-600 hover:bg-white rounded-lg transition-all"
                           title="Download Students (CSV)"
                         >
-                          <Users size={18} />
+                          <Users size={15} />
                         </button>
                         <button 
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDownload('course-students-pdf', course.id, course.name);
-                          }}
-                          className="w-10 h-10 bg-green-50 text-green-600 rounded-xl flex items-center justify-center hover:bg-green-600 hover:text-white transition-all shadow-sm border border-green-100"
+                          onClick={(e) => { e.stopPropagation(); handleDownload('course-students-pdf', course.id, course.name); }}
+                          className="p-1.5 text-emerald-600 hover:bg-white rounded-lg transition-all"
                           title="Download Students (PDF)"
                         >
-                          <FileText size={18} />
+                          <FileText size={15} />
                         </button>
                       </div>
-                      {expandedCourse === course.id ? <ChevronDown size={20} className="text-slate-300" /> : <ChevronRight size={20} className="text-slate-300" />}
+
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); toggleModal('course', null, course); }}
+                        className="p-2 text-slate-500 hover:text-blue-600 bg-slate-50 hover:bg-blue-50 rounded-xl transition-all"
+                        title="Edit Course"
+                      >
+                        <Edit3 size={15} />
+                      </button>
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); handleDelete('course', course.id); }}
+                        className="p-2 text-slate-500 hover:text-red-600 bg-slate-50 hover:bg-red-50 rounded-xl transition-all"
+                        title="Delete Course"
+                      >
+                        <Trash2 size={15} />
+                      </button>
+                      <div className="pl-1 text-slate-400">
+                        {isCourseOpen ? <ChevronDown size={18} className="text-[#0000FE]" /> : <ChevronRight size={18} />}
+                      </div>
                     </div>
                   </div>
 
@@ -945,12 +988,14 @@ const AcademicStructure = () => {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
               </div>
             </div>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
 
       {/* MODALS */}
