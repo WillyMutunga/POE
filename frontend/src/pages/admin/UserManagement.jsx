@@ -650,7 +650,7 @@ const UserManagement = () => {
                         {courses
                           .filter(c => !filterSchool || ((c.school ?? c.school_id ?? '')).toString() === filterSchool.toString())
                           .map(c => (
-                            <option key={c.id} value={c.id}>{c.name}{c.level_display ? ` (${c.level_display})` : ''}</option>
+                            <option key={c.id} value={c.id}>{c.name}{(c.level_display || c.level) ? ` (${c.level_display || c.level})` : ''}</option>
                           ))}
                       </select>
                     </div>
@@ -698,7 +698,7 @@ const UserManagement = () => {
                         {courses
                           .filter(c => !filterSchool || ((c.school ?? c.school_id ?? '')).toString() === filterSchool.toString())
                           .map(c => (
-                            <option key={c.id} value={c.id}>{c.name}{c.level_display ? ` (${c.level_display})` : ''}</option>
+                            <option key={c.id} value={c.id}>{c.name}{(c.level_display || c.level) ? ` (${c.level_display || c.level})` : ''}</option>
                           ))}
                       </select>
                     </div>
@@ -807,7 +807,7 @@ const UserManagement = () => {
                         className="w-full px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl outline-none font-bold"
                       >
                         <option value="">Select Course</option>
-                        {courses.map(c => <option key={c.id} value={c.id}>{c.name}{c.level_display ? ` (${c.level_display})` : ''}</option>)}
+                        {courses.map(c => <option key={c.id} value={c.id}>{c.name}{(c.level_display || c.level) ? ` (${c.level_display || c.level})` : ''}</option>)}
                       </select>
                     </div>
 

@@ -178,8 +178,18 @@ class AcademicController {
             }
         } catch (\Throwable $e) {}
 
+        $levelMap = [
+            'LEVEL_4' => 'Level 4',
+            'LEVEL_5' => 'Level 5',
+            'LEVEL_6' => 'Level 6',
+            'SHORT_COURSE' => 'Short Course',
+            'ARTISAN' => 'Artisan',
+            'CERTIFICATE' => 'Certificate',
+            'DIPLOMA' => 'Diploma',
+        ];
         foreach ($courses as &$c) {
             $c['school'] = (int)($c['school_id'] ?? 0);
+            $c['level_display'] = $levelMap[$c['level'] ?? ''] ?? ($c['level'] ?? '');
             $c['semesters'] = $semsByCourse[(int)$c['id']] ?? [];
             $c['sessions'] = $sessionsByCourse[(int)$c['id']] ?? [];
         }
