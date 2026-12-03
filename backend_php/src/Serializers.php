@@ -404,6 +404,9 @@ class Serializers {
     public static function portfolio(array $p, ?array $viewer = null, bool $detail = true): array {
         $learner = self::lookup('users_user', (int)$p['learner_id']);
         $unit = $p['unit_id'] ? self::lookup('academic_unit', (int)$p['unit_id']) : null;
+        $course = ($unit && !empty($unit['course_id'])) ? self::lookup('academic_course', (int)$unit['course_id']) : ((!empty($learner['course_id'])) ? self::lookup('academic_course', (int)$learner['course_id']) : null);
+        $semester = ($unit && !empty($unit['semester_id'])) ? self::lookup('academic_semester', (int)$unit['semester_id']) : ((!empty($learner['semester_id'])) ? self::lookup('academic_semester', (int)$learner['semester_id']) : null);
+        $school = ($course && !empty($course['school_id'])) ? self::lookup('academic_school', (int)$course['school_id']) : null;
         $element = $p['element_id'] ? self::lookup('academic_element', (int)$p['element_id']) : null;
         $verifier = $p['verifier_id'] ? self::lookup('users_user', (int)$p['verifier_id']) : null;
         $elementDisplay = null;
@@ -462,7 +465,17 @@ class Serializers {
             'learner' => (int)$p['learner_id'],
             'learner_display' => $learner ? (trim(($learner['first_name'] ?? '') . ' ' . ($learner['last_name'] ?? '')) ?: ($learner['username'] ?? 'Student')) : 'Student',
             'learner_registration_number' => $learner['registration_number'] ?? null,
+            'learner_cdacc_registration_number' => $learner['cdacc_registration_number'] ?? null,
+            'school_id' => $school ? (int)$school['id'] : null,
+            'school_name' => $school['name'] ?? 'Unassigned School',
+            'course_id' => $course ? (int)$course['id'] : null,
+            'course_name' => $course['name'] ?? 'Unassigned Course',
+            'course_level' => $course['level'] ?? null,
+            'semester_id' => $semester ? (int)$semester['id'] : null,
+            'semester_name' => $semester['name'] ?? 'Unassigned Module',
             'unit' => $p['unit_id'] ? (int)$p['unit_id'] : null,
+            'unit_name' => $unit['name'] ?? null,
+            'unit_code' => $unit['code'] ?? null,
             'unit_display' => $unit ? (trim(($unit['code'] ?? '') . ' - ' . ($unit['name'] ?? '')) ?: ($unit['name'] ?? 'Unit')) : 'Unit',
             'element' => $p['element_id'] ? (int)$p['element_id'] : null,
             'element_display' => $elementDisplay,
