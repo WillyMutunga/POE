@@ -1194,7 +1194,7 @@ const UserManagement = () => {
         })}
       </div>
 
-      <div className="bg-white rounded-[28px] shadow-sm border border-slate-200/80 overflow-hidden">
+      <div className="bg-white rounded-[28px] shadow-sm border border-slate-200/80 overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-500">
         <div className="p-5 border-b border-slate-100 flex flex-col lg:flex-row gap-3 bg-slate-50/40">
           <div className="relative flex-1">
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
@@ -1272,15 +1272,20 @@ const UserManagement = () => {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredUsers.map((u) => {
+              {filteredUsers.map((u, idx) => {
                 const regUnits = u.registered_units || [];
                 const displayName = u.full_name || u.username || 'U';
                 const initials = displayName.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('');
                 return (
-                <tr key={u.id} className="hover:bg-blue-50/25 transition-colors group">
-                  <td className="px-6 py-4">
+                <tr
+                  key={u.id}
+                  style={{ animationDelay: `${Math.min(idx, 12) * 35}ms`, animationFillMode: 'both' }}
+                  className="hover:bg-blue-50/40 transition-all duration-200 group animate-in fade-in slide-in-from-left-2"
+                >
+                  <td className="px-6 py-4 relative">
+                    <div className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#0000FE] scale-y-0 group-hover:scale-y-100 transition-transform duration-200 origin-center" />
                     <div className="flex items-center gap-3.5">
-                      <div className={`w-10 h-10 rounded-2xl font-black text-xs flex items-center justify-center shrink-0 ${
+                      <div className={`w-10 h-10 rounded-2xl font-black text-xs flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 group-hover:rotate-3 shadow-xs ${
                         u.role === 'STUDENT'
                           ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
                           : u.role === 'INSTRUCTOR'
@@ -1290,7 +1295,7 @@ const UserManagement = () => {
                         {initials || 'U'}
                       </div>
                       <div className="min-w-0">
-                        <p className="font-black text-slate-800 text-sm truncate">{displayName}</p>
+                        <p className="font-black text-slate-800 text-sm truncate group-hover:text-[#0000FE] transition-colors">{displayName}</p>
                         <p className="text-[11px] font-medium text-slate-400 truncate">{u.email || u.username}</p>
                       </div>
                     </div>
@@ -1333,7 +1338,7 @@ const UserManagement = () => {
                           <button
                             type="button"
                             onClick={() => setViewingUnitsStudent(u)}
-                            className="px-2.5 py-0.5 rounded-lg text-[10px] font-black bg-slate-100 hover:bg-[#0000FE] hover:text-white text-slate-600 transition-all inline-flex items-center gap-1"
+                            className="px-2.5 py-0.5 rounded-lg text-[10px] font-black bg-slate-100 hover:bg-[#0000FE] hover:text-white text-slate-600 transition-all hover:-translate-y-0.5 active:scale-95 inline-flex items-center gap-1"
                           >
                             <BookOpen size={11} />
                             {regUnits.length > 0 ? `View All (${regUnits.length})` : 'No Units (Assign)'}
@@ -1360,22 +1365,22 @@ const UserManagement = () => {
                               setTranscriptPdfUrl(null);
                               setTranscriptError(null);
                             }}
-                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-xl inline-flex items-center gap-1 text-[11px] font-black transition-all"
+                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-xl inline-flex items-center gap-1 text-[11px] font-black transition-all hover:-translate-y-0.5 active:scale-95"
                             title="View provisional transcript/results"
                           >
                             <FileText size={13} /> Transcript
                           </button>
                           <button 
                             onClick={() => handleResetToRegNo(u)} 
-                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-xl inline-flex items-center gap-1 text-[11px] font-black transition-all"
+                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-xl inline-flex items-center gap-1 text-[11px] font-black transition-all hover:-translate-y-0.5 active:scale-95"
                             title="Reset password to registration number"
                           >
                             <Key size={13} /> Reset
                           </button>
                         </>
                       )}
-                      <button onClick={() => setEditingUser(u)} className="p-2 bg-slate-100 hover:bg-[#0000FE] text-slate-600 hover:text-white rounded-xl transition-all" title="Edit User"><MoreVertical size={15} /></button>
-                      <button onClick={() => handleDeleteUser(u.id)} className="p-2 bg-slate-100 hover:bg-red-500 text-slate-500 hover:text-white rounded-xl transition-all" title="Delete User"><Trash2 size={15} /></button>
+                      <button onClick={() => setEditingUser(u)} className="p-2 bg-slate-100 hover:bg-[#0000FE] text-slate-600 hover:text-white rounded-xl transition-all hover:-translate-y-0.5 active:scale-95" title="Edit User"><MoreVertical size={15} /></button>
+                      <button onClick={() => handleDeleteUser(u.id)} className="p-2 bg-slate-100 hover:bg-red-500 text-slate-500 hover:text-white rounded-xl transition-all hover:-translate-y-0.5 active:scale-95" title="Delete User"><Trash2 size={15} /></button>
                     </div>
                   </td>
                 </tr>
