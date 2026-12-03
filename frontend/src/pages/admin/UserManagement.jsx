@@ -1095,61 +1095,103 @@ const UserManagement = () => {
 
       {/* Role KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <button
-          type="button"
-          onClick={() => setRoleFilter('')}
-          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === '' ? 'border-blue-300 ring-2 ring-blue-500/10 shadow-sm' : 'border-slate-100 hover:border-blue-200'}`}
-        >
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0000FE] flex items-center justify-center shrink-0">
-            <Users size={22} />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-slate-800 leading-none">{users.length}</p>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Total Accounts</p>
-          </div>
-        </button>
+        {[
+          {
+            key: '',
+            label: 'Total Accounts',
+            count: users.length,
+            icon: Users,
+            delay: '0ms',
+            bar: 'from-[#0000FE] to-indigo-500',
+            orb: 'bg-blue-400/25',
+            iconIdle: 'bg-blue-50 text-[#0000FE]',
+            iconActive: 'bg-gradient-to-br from-[#0000FE] to-indigo-600 text-white shadow-md shadow-blue-500/30',
+            activeRing: 'border-blue-400 ring-4 ring-blue-500/10 shadow-lg shadow-blue-500/10',
+            hoverShadow: 'hover:border-blue-300 hover:shadow-blue-500/10',
+            dot: 'bg-[#0000FE]'
+          },
+          {
+            key: 'STUDENT',
+            label: 'Students',
+            count: users.filter(x => x.role === 'STUDENT').length,
+            icon: User,
+            delay: '75ms',
+            bar: 'from-emerald-500 to-teal-400',
+            orb: 'bg-emerald-400/25',
+            iconIdle: 'bg-emerald-50 text-emerald-600',
+            iconActive: 'bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/30',
+            activeRing: 'border-emerald-400 ring-4 ring-emerald-500/10 shadow-lg shadow-emerald-500/10',
+            hoverShadow: 'hover:border-emerald-300 hover:shadow-emerald-500/10',
+            dot: 'bg-emerald-500'
+          },
+          {
+            key: 'INSTRUCTOR',
+            label: 'Instructors',
+            count: users.filter(x => x.role === 'INSTRUCTOR').length,
+            icon: BookOpen,
+            delay: '150ms',
+            bar: 'from-indigo-500 to-violet-500',
+            orb: 'bg-indigo-400/25',
+            iconIdle: 'bg-indigo-50 text-indigo-600',
+            iconActive: 'bg-gradient-to-br from-indigo-500 to-violet-600 text-white shadow-md shadow-indigo-500/30',
+            activeRing: 'border-indigo-400 ring-4 ring-indigo-500/10 shadow-lg shadow-indigo-500/10',
+            hoverShadow: 'hover:border-indigo-300 hover:shadow-indigo-500/10',
+            dot: 'bg-indigo-500'
+          },
+          {
+            key: 'ADMIN',
+            label: 'Admins & Auditors',
+            count: users.filter(x => ['ADMIN', 'MANAGER', 'DIRECTOR', 'CDACC'].includes(x.role)).length,
+            icon: ShieldCheck,
+            delay: '225ms',
+            bar: 'from-purple-500 to-fuchsia-500',
+            orb: 'bg-purple-400/25',
+            iconIdle: 'bg-purple-50 text-purple-600',
+            iconActive: 'bg-gradient-to-br from-purple-500 to-fuchsia-600 text-white shadow-md shadow-purple-500/30',
+            activeRing: 'border-purple-400 ring-4 ring-purple-500/10 shadow-lg shadow-purple-500/10',
+            hoverShadow: 'hover:border-purple-300 hover:shadow-purple-500/10',
+            dot: 'bg-purple-500'
+          }
+        ].map((card) => {
+          const IconComp = card.icon;
+          const isActive = card.key === '' ? roleFilter === '' : roleFilter === card.key;
+          return (
+            <button
+              key={card.label}
+              type="button"
+              onClick={() => setRoleFilter(card.key === '' ? '' : (roleFilter === card.key ? '' : card.key))}
+              style={{ animationDelay: card.delay, animationFillMode: 'both' }}
+              className={`group relative overflow-hidden text-left bg-white rounded-2xl p-5 border transition-all duration-300 hover:-translate-y-1 hover:shadow-xl active:scale-[0.98] animate-in fade-in slide-in-from-bottom-3 ${
+                isActive ? card.activeRing : `border-slate-200/70 shadow-xs ${card.hoverShadow}`
+              }`}
+            >
+              <div className={`absolute top-0 left-0 right-0 h-1 bg-gradient-to-r ${card.bar} transition-opacity duration-300 ${isActive ? 'opacity-100' : 'opacity-40 group-hover:opacity-100'}`} />
+              <div className={`pointer-events-none absolute -right-6 -top-6 w-24 h-24 rounded-full blur-2xl transition-opacity duration-500 ${card.orb} ${isActive ? 'opacity-70' : 'opacity-0 group-hover:opacity-70'}`} />
 
-        <button
-          type="button"
-          onClick={() => setRoleFilter(roleFilter === 'STUDENT' ? '' : 'STUDENT')}
-          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === 'STUDENT' ? 'border-emerald-300 ring-2 ring-emerald-500/10 shadow-sm' : 'border-slate-100 hover:border-emerald-200'}`}
-        >
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <User size={22} />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-slate-800 leading-none">{users.filter(x => x.role === 'STUDENT').length}</p>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Students</p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleFilter(roleFilter === 'INSTRUCTOR' ? '' : 'INSTRUCTOR')}
-          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === 'INSTRUCTOR' ? 'border-indigo-300 ring-2 ring-indigo-500/10 shadow-sm' : 'border-slate-100 hover:border-indigo-200'}`}
-        >
-          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-            <BookOpen size={22} />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-slate-800 leading-none">{users.filter(x => x.role === 'INSTRUCTOR').length}</p>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Instructors</p>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setRoleFilter(roleFilter === 'ADMIN' ? '' : 'ADMIN')}
-          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === 'ADMIN' ? 'border-purple-300 ring-2 ring-purple-500/10 shadow-sm' : 'border-slate-100 hover:border-purple-200'}`}
-        >
-          <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
-            <ShieldCheck size={22} />
-          </div>
-          <div>
-            <p className="text-2xl font-black text-slate-800 leading-none">{users.filter(x => ['ADMIN', 'MANAGER', 'DIRECTOR', 'CDACC'].includes(x.role)).length}</p>
-            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Admins &amp; Auditors</p>
-          </div>
-        </button>
+              <div className="relative flex items-center justify-between gap-3">
+                <div className="flex items-center gap-4">
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-all duration-300 group-hover:scale-110 group-hover:rotate-3 ${isActive ? card.iconActive : card.iconIdle}`}>
+                    <IconComp size={22} />
+                  </div>
+                  <div>
+                    <p className="text-2xl font-black text-slate-800 leading-none tracking-tight transition-transform duration-300 group-hover:translate-x-0.5">
+                      {card.count}
+                    </p>
+                    <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1.5">
+                      {card.label}
+                    </p>
+                  </div>
+                </div>
+                {isActive && (
+                  <span className="relative flex h-2.5 w-2.5 shrink-0">
+                    <span className={`animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 ${card.dot}`}></span>
+                    <span className={`relative inline-flex rounded-full h-2.5 w-2.5 ${card.dot}`}></span>
+                  </span>
+                )}
+              </div>
+            </button>
+          );
+        })}
       </div>
 
       <div className="bg-white rounded-[28px] shadow-sm border border-slate-200/80 overflow-hidden">
