@@ -536,28 +536,49 @@ class AcademicController {
 
         $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
         $studentId = (int)($input['student'] ?? $input['student_id'] ?? 0);
-        $unitId = (int)($input['unit'] ?? $input['unit_id'] ?? 0);
-        $semesterId = !empty($input['semester']) ? (int)$input['semester'] : null;
+        $singleUnitId = (int)($input['unit'] ?? $input['unit_id'] ?? 0);
+        $unitIds = [];
+        if (!empty($input['unit_ids']) && is_array($input['unit_ids'])) {
+            foreach ($input['unit_ids'] as $uId) {
+                $val = (int)$uId;
+                if ($val > 0) $unitIds[] = $val;
+            }
+            $unitIds = array_values(array_unique($unitIds));
+        } elseif ($singleUnitId > 0) {
+            $unitIds = [$singleUnitId];
+        }
+        $semesterId = !empty($input['semester_id']) ? (int)$input['semester_id'] : (!empty($input['semester']) ? (int)$input['semester'] : null);
+        $replaceExisting = !empty($input['replace_existing']);
 
-        if (!$studentId || !$unitId) {
+        if (!$studentId || empty($unitIds)) {
             http_response_code(400);
-            echo json_encode(['detail' => 'Student and unit are required.']);
+            echo json_encode(['detail' => 'Student and at least one unit are required.', 'error' => 'Student and at least one unit are required.']);
             return;
         }
 
         $db = Database::getConnection();
-        $chk = $db->prepare('SELECT id FROM academic_unitregistration WHERE student_id = ? AND unit_id = ? LIMIT 1');
-        $chk->execute([$studentId, $unitId]);
-        if ($chk->fetch()) {
-            $upd = $db->prepare('UPDATE academic_unitregistration SET status = "APPROVED", approved_by_id = ? WHERE student_id = ? AND unit_id = ?');
-            $upd->execute([(int)$user['user_id'], $studentId, $unitId]);
-        } else {
-            $ins = $db->prepare('INSERT INTO academic_unitregistration (student_id, unit_id, semester_id, status, registered_at, approved_by_id) 
-                                 VALUES (?, ?, ?, "APPROVED", NOW(), ?)');
-            $ins->execute([$studentId, $unitId, $semesterId, (int)$user['user_id']]);
+        $approverId = (int)($user['user_id'] ?? $user['id'] ?? 0);
+
+        if ($replaceExisting) {
+            $ph = implode(',', array_fill(0, count($unitIds), '?'));
+            $delStmt = $db->prepare("DELETE FROM academic_unitregistration WHERE student_id = ? AND unit_id NOT IN ({$ph})");
+            $delStmt->execute(array_merge([$studentId], $unitIds));
         }
 
-        echo json_encode(['status' => 'success', 'detail' => 'Unit assigned successfully.']);
+        foreach ($unitIds as $unitId) {
+            $chk = $db->prepare('SELECT id FROM academic_unitregistration WHERE student_id = ? AND unit_id = ? LIMIT 1');
+            $chk->execute([$studentId, $unitId]);
+            if ($chk->fetch()) {
+                $upd = $db->prepare('UPDATE academic_unitregistration SET status = "APPROVED", approved_by_id = ?, semester_id = COALESCE(?, semester_id) WHERE student_id = ? AND unit_id = ?');
+                $upd->execute([$approverId, $semesterId, $studentId, $unitId]);
+            } else {
+                $ins = $db->prepare('INSERT INTO academic_unitregistration (student_id, unit_id, semester_id, status, registered_at, approved_by_id) 
+                                     VALUES (?, ?, ?, "APPROVED", NOW(), ?)');
+                $ins->execute([$studentId, $unitId, $semesterId, $approverId]);
+            }
+        }
+
+        echo json_encode(['status' => 'success', 'detail' => 'Unit(s) assigned successfully.', 'count' => count($unitIds)]);
     }
 
     public static function bulkRegister(): void {
