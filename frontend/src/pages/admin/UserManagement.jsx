@@ -1049,59 +1049,126 @@ const UserManagement = () => {
         document.body
       )}
 
-      <div className="flex justify-between items-end">
+      {/* Hero Header */}
+      <div className="bg-gradient-to-r from-slate-900 via-[#0b1548] to-[#0000FE] rounded-[28px] p-6 sm:p-8 text-white shadow-xl shadow-blue-900/10 flex flex-col xl:flex-row xl:items-center justify-between gap-6">
         <div>
-          <h1 className="text-3xl font-black text-slate-800 tracking-tight">User Management</h1>
-          <p className="text-slate-500 font-medium">Manage institutional accounts and role-based permissions.</p>
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/10 border border-white/15 rounded-full text-[10px] font-black uppercase tracking-widest text-blue-200 mb-2">
+            <ShieldCheck size={12} /> Registry &amp; Access Control
+          </span>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight">User Management</h1>
+          <p className="text-blue-100/80 font-medium text-sm mt-1">Manage student, instructor, and admin accounts, unit allocations, and transcripts.</p>
         </div>
-        <div className="flex gap-3">
+
+        <div className="flex flex-wrap items-center gap-2.5">
           <button 
             onClick={() => handleGlobalStudentDownload('pdf')}
-            className="flex items-center gap-2 px-4 py-3 bg-emerald-50 text-emerald-700 font-black rounded-xl border border-emerald-100 hover:bg-emerald-600 hover:text-white transition-all text-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-black rounded-xl border border-white/15 transition-all text-xs"
             title="Download Students PDF"
           >
-            <FileText size={18} />
+            <FileText size={15} />
             Students PDF
           </button>
           <button 
             onClick={handleDownloadInstructorsPDF}
-            className="flex items-center gap-2 px-4 py-3 bg-blue-50 text-blue-700 font-black rounded-xl border border-blue-100 hover:bg-blue-600 hover:text-white transition-all text-xs"
+            className="flex items-center gap-1.5 px-3.5 py-2.5 bg-white/10 hover:bg-white/20 text-white font-black rounded-xl border border-white/15 transition-all text-xs"
             title="Download Instructors PDF"
           >
-            <Users size={18} />
+            <Users size={15} />
             Instructors PDF
           </button>
           <button
             onClick={() => setShowBulkAssignModal(true)}
-            className="flex items-center gap-2 px-4 py-3 bg-indigo-50 text-indigo-700 font-black rounded-xl border border-indigo-100 hover:bg-indigo-600 hover:text-white transition-all text-xs"
+            className="flex items-center gap-1.5 px-4 py-2.5 bg-emerald-400 hover:bg-emerald-300 text-slate-900 font-black rounded-xl shadow transition-all text-xs"
             title="Bulk Assign Units to Multiple Students"
           >
-            <BookOpen size={18} />
+            <BookOpen size={15} />
             Bulk Assign Units
           </button>
-          <button onClick={() => setIsAdding(true)} className="flex items-center gap-2 px-4 py-3 bg-[#0000FE] text-white font-black rounded-xl shadow-lg hover:bg-[#0000FE] text-xs">
-            <Plus size={18} /> Add User
+          <button
+            onClick={() => setIsAdding(true)}
+            className="flex items-center gap-1.5 px-4 py-2.5 bg-white text-[#0000FE] font-black rounded-xl shadow-lg hover:bg-blue-50 transition-all text-xs uppercase tracking-wider"
+          >
+            <Plus size={16} /> Add User
           </button>
         </div>
       </div>
 
-      <div className="bg-white rounded-[32px] shadow-sm border border-slate-100 overflow-hidden">
-        <div className="p-6 border-b border-slate-50 flex flex-col md:flex-row gap-4">
+      {/* Role KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <button
+          type="button"
+          onClick={() => setRoleFilter('')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === '' ? 'border-blue-300 ring-2 ring-blue-500/10 shadow-sm' : 'border-slate-100 hover:border-blue-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-[#0000FE] flex items-center justify-center shrink-0">
+            <Users size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{users.length}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Total Accounts</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'STUDENT' ? '' : 'STUDENT')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === 'STUDENT' ? 'border-emerald-300 ring-2 ring-emerald-500/10 shadow-sm' : 'border-slate-100 hover:border-emerald-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
+            <User size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{users.filter(x => x.role === 'STUDENT').length}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Students</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'INSTRUCTOR' ? '' : 'INSTRUCTOR')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === 'INSTRUCTOR' ? 'border-indigo-300 ring-2 ring-indigo-500/10 shadow-sm' : 'border-slate-100 hover:border-indigo-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
+            <BookOpen size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{users.filter(x => x.role === 'INSTRUCTOR').length}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Instructors</p>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setRoleFilter(roleFilter === 'ADMIN' ? '' : 'ADMIN')}
+          className={`text-left bg-white rounded-2xl p-5 border transition-all flex items-center gap-4 ${roleFilter === 'ADMIN' ? 'border-purple-300 ring-2 ring-purple-500/10 shadow-sm' : 'border-slate-100 hover:border-purple-200'}`}
+        >
+          <div className="w-12 h-12 rounded-2xl bg-purple-50 text-purple-600 flex items-center justify-center shrink-0">
+            <ShieldCheck size={22} />
+          </div>
+          <div>
+            <p className="text-2xl font-black text-slate-800 leading-none">{users.filter(x => ['ADMIN', 'MANAGER', 'DIRECTOR', 'CDACC'].includes(x.role)).length}</p>
+            <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider mt-1">Admins &amp; Auditors</p>
+          </div>
+        </button>
+      </div>
+
+      <div className="bg-white rounded-[28px] shadow-sm border border-slate-200/80 overflow-hidden">
+        <div className="p-5 border-b border-slate-100 flex flex-col lg:flex-row gap-3 bg-slate-50/40">
           <div className="relative flex-1">
-            <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={17} />
             <input 
               type="text" 
-              placeholder="Search users by name, email, reg no..." 
+              placeholder="Search users by name, email, reg no, or CDACC no..." 
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-12 pr-4 py-3 bg-slate-50 border border-slate-100 rounded-xl focus:outline-none font-medium text-sm"
+              className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-bold text-xs text-slate-700"
             />
           </div>
-          <div className="flex flex-wrap gap-3">
+          <div className="flex flex-wrap gap-2.5">
             <select 
               value={roleFilter} 
               onChange={(e) => setRoleFilter(e.target.value)} 
-              className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-sm text-slate-600 outline-none"
+              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs text-slate-600 outline-none"
             >
               <option value="">All Roles</option>
               <option value="STUDENT">Students</option>
@@ -1117,7 +1184,7 @@ const UserManagement = () => {
                 setListSchoolFilter(e.target.value);
                 setListCourseFilter(''); // Reset course filter when school changes
               }} 
-              className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-sm text-slate-600 outline-none"
+              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs text-slate-600 outline-none"
             >
               <option value="">All Schools</option>
               {schools.map(s => (
@@ -1128,7 +1195,7 @@ const UserManagement = () => {
             <select 
               value={listCourseFilter} 
               onChange={(e) => setListCourseFilter(e.target.value)} 
-              className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-sm text-slate-600 outline-none"
+              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs text-slate-600 outline-none"
             >
               <option value="">All Courses</option>
               {courses
@@ -1141,7 +1208,7 @@ const UserManagement = () => {
             <select 
               value={listIntakeFilter} 
               onChange={(e) => setListIntakeFilter(e.target.value)} 
-              className="px-4 py-3 bg-slate-50 border border-slate-100 rounded-xl font-bold text-sm text-slate-600 outline-none"
+              className="px-3.5 py-2.5 bg-white border border-slate-200 rounded-xl font-bold text-xs text-slate-600 outline-none"
             >
               <option value="">All Intakes</option>
               <option value="JANUARY">January</option>
@@ -1154,21 +1221,39 @@ const UserManagement = () => {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-slate-50/50">
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">User</th>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">Registration No.</th>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">Course &amp; Registered Units</th>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400">Role</th>
-                <th className="px-6 py-5 text-[10px] font-black uppercase text-slate-400"></th>
+              <tr className="bg-slate-50 border-b border-slate-100">
+                <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400">User</th>
+                <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400">Registration No.</th>
+                <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400">Course &amp; Registered Units</th>
+                <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400">Role</th>
+                <th className="px-6 py-4 text-[10px] font-black uppercase tracking-wider text-slate-400 text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-50">
+            <tbody className="divide-y divide-slate-100">
               {filteredUsers.map((u) => {
                 const regUnits = u.registered_units || [];
+                const displayName = u.full_name || u.username || 'U';
+                const initials = displayName.trim().split(/\s+/).slice(0, 2).map(p => p[0]?.toUpperCase() || '').join('');
                 return (
-                <tr key={u.id} className="hover:bg-slate-50/50 transition-colors group">
-                  <td className="px-6 py-5 font-bold text-slate-800">{u.full_name || u.username}</td>
-                  <td className="px-6 py-5 font-mono text-xs text-slate-500">
+                <tr key={u.id} className="hover:bg-blue-50/25 transition-colors group">
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3.5">
+                      <div className={`w-10 h-10 rounded-2xl font-black text-xs flex items-center justify-center shrink-0 ${
+                        u.role === 'STUDENT'
+                          ? 'bg-gradient-to-br from-blue-600 to-indigo-600 text-white'
+                          : u.role === 'INSTRUCTOR'
+                            ? 'bg-indigo-100 text-indigo-700'
+                            : 'bg-slate-800 text-white'
+                      }`}>
+                        {initials || 'U'}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="font-black text-slate-800 text-sm truncate">{displayName}</p>
+                        <p className="text-[11px] font-medium text-slate-400 truncate">{u.email || u.username}</p>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4 font-mono text-xs text-slate-600 font-bold">
                     <div>{u.registration_number || 'N/A'}</div>
                     {u.cdacc_registration_number && (
                       <span className="inline-block mt-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-[10px] font-black">
@@ -1176,7 +1261,7 @@ const UserManagement = () => {
                       </span>
                     )}
                   </td>
-                  <td className="px-6 py-5">
+                  <td className="px-6 py-4">
                     {u.role === 'STUDENT' ? (
                       <div className="space-y-1.5">
                         {u.course_display && (
@@ -1217,37 +1302,39 @@ const UserManagement = () => {
                       <span className="text-xs text-slate-400 font-medium">{u.course_display || '—'}</span>
                     )}
                   </td>
-                  <td className="px-6 py-5">
+                  <td className="px-6 py-4">
                     <span className={`px-3 py-1 rounded-full text-[10px] font-black uppercase ${roleColors[u.role] || 'bg-slate-100 text-slate-600'}`}>
                       {u.role}
                     </span>
                   </td>
-                  <td className="px-6 py-5 text-right">
-                    {u.role === 'STUDENT' && (
-                      <>
-                        <button 
-                          onClick={() => {
-                            setSelectedTranscriptStudent(u);
-                            setSelectedTranscriptSemesterId('');
-                            setTranscriptPdfUrl(null);
-                            setTranscriptError(null);
-                          }}
-                          className="p-2 text-slate-400 hover:text-[#00b074] inline-flex items-center gap-1 text-xs font-bold mr-2 animate-in fade-in"
-                          title="View provisional transcript/results"
-                        >
-                          <FileText size={14} /> Transcript
-                        </button>
-                        <button 
-                          onClick={() => handleResetToRegNo(u)} 
-                          className="p-2 text-slate-400 hover:text-blue-600 inline-flex items-center gap-1 text-xs font-bold mr-2 animate-in fade-in"
-                          title="Reset password to registration number"
-                        >
-                          <Key size={14} /> Reset Pass
-                        </button>
-                      </>
-                    )}
-                    <button onClick={() => setEditingUser(u)} className="p-2 text-slate-300 hover:text-[#0000FE]" title="Edit User"><MoreVertical size={18} /></button>
-                    <button onClick={() => handleDeleteUser(u.id)} className="p-2 text-slate-300 hover:text-red-500" title="Delete User"><Trash2 size={18} /></button>
+                  <td className="px-6 py-4 text-right">
+                    <div className="inline-flex items-center gap-1.5">
+                      {u.role === 'STUDENT' && (
+                        <>
+                          <button 
+                            onClick={() => {
+                              setSelectedTranscriptStudent(u);
+                              setSelectedTranscriptSemesterId('');
+                              setTranscriptPdfUrl(null);
+                              setTranscriptError(null);
+                            }}
+                            className="px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-600 text-emerald-700 hover:text-white rounded-xl inline-flex items-center gap-1 text-[11px] font-black transition-all"
+                            title="View provisional transcript/results"
+                          >
+                            <FileText size={13} /> Transcript
+                          </button>
+                          <button 
+                            onClick={() => handleResetToRegNo(u)} 
+                            className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white rounded-xl inline-flex items-center gap-1 text-[11px] font-black transition-all"
+                            title="Reset password to registration number"
+                          >
+                            <Key size={13} /> Reset
+                          </button>
+                        </>
+                      )}
+                      <button onClick={() => setEditingUser(u)} className="p-2 bg-slate-100 hover:bg-[#0000FE] text-slate-600 hover:text-white rounded-xl transition-all" title="Edit User"><MoreVertical size={15} /></button>
+                      <button onClick={() => handleDeleteUser(u.id)} className="p-2 bg-slate-100 hover:bg-red-500 text-slate-500 hover:text-white rounded-xl transition-all" title="Delete User"><Trash2 size={15} /></button>
+                    </div>
                   </td>
                 </tr>
                 );
