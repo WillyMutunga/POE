@@ -483,16 +483,34 @@ class AuthController {
             $input = json_decode(file_get_contents('php://input'), true) ?: $_POST;
             $db = Database::getConnection();
 
+            $existingStmt = $db->prepare('SELECT username, registration_number, email FROM users_user WHERE id = ? LIMIT 1');
+            $existingStmt->execute([$id]);
+            $existingUser = $existingStmt->fetch() ?: [];
+            $oldRegNo = trim((string)($existingUser['registration_number'] ?? ''));
+            $oldUsername = trim((string)($existingUser['username'] ?? ''));
+            $oldEmail = trim((string)($existingUser['email'] ?? ''));
+
             try {
                 $db->exec("UPDATE users_user SET cdacc_registration_number = NULL WHERE cdacc_registration_number = ''");
             } catch (\Throwable $e) {}
 
             $fields = [];
             $params = [];
+            $newRegNo = null;
             if (array_key_exists('registration_number', $input)) {
                 $regTrim = trim((string)($input['registration_number'] ?? ''));
                 $fields[] = 'registration_number = ?';
                 $params[] = $regTrim !== '' ? $regTrim : null;
+                if ($regTrim !== '') {
+                    $newRegNo = $regTrim;
+                }
+            }
+            if (isset($input['username']) && trim((string)$input['username']) !== '') {
+                $fields[] = 'username = ?';
+                $params[] = trim((string)$input['username']);
+            } elseif ($newRegNo !== null && ($oldUsername === $oldRegNo || $oldUsername === '')) {
+                $fields[] = 'username = ?';
+                $params[] = $newRegNo;
             }
             if (array_key_exists('cdacc_registration_number', $input)) {
                 $cdaccTrim = trim((string)($input['cdacc_registration_number'] ?? ''));
@@ -505,7 +523,17 @@ class AuthController {
             if (isset($input['intake'])) { $fields[] = 'intake = ?'; $params[] = trim($input['intake']); }
             if (isset($input['first_name'])) { $fields[] = 'first_name = ?'; $params[] = trim($input['first_name']); }
             if (isset($input['last_name'])) { $fields[] = 'last_name = ?'; $params[] = trim($input['last_name']); }
-            if (isset($input['email'])) { $fields[] = 'email = ?'; $params[] = trim($input['email']); }
+            if (isset($input['email'])) {
+                $emailTrim = trim((string)$input['email']);
+                if ($newRegNo !== null && $oldUsername !== '' && strcasecmp($emailTrim, "{$oldUsername}@headwaycollege.ac.ke") === 0) {
+                    $emailTrim = "{$newRegNo}@headwaycollege.ac.ke";
+                }
+                $fields[] = 'email = ?';
+                $params[] = $emailTrim;
+            } elseif ($newRegNo !== null && $oldUsername !== '' && strcasecmp($oldEmail, "{$oldUsername}@headwaycollege.ac.ke") === 0) {
+                $fields[] = 'email = ?';
+                $params[] = "{$newRegNo}@headwaycollege.ac.ke";
+            }
             if (!empty($input['password'])) {
                 $fields[] = 'password = ?';
                 $params[] = \App\Auth\DjangoPasswordHasher::make($input['password']);
@@ -514,6 +542,13 @@ class AuthController {
             if (!empty($fields)) {
                 $params[] = $id;
                 $db->prepare('UPDATE users_user SET ' . implode(', ', $fields) . ' WHERE id = ?')->execute($params);
+            }
+
+            if ($newRegNo !== null && $oldRegNo !== '' && strcasecmp($newRegNo, $oldRegNo) !== 0) {
+                try {
+                    $db->prepare('UPDATE academic_onlineexamattendance SET student_reg_no = ? WHERE student_reg_no = ?')
+                       ->execute([$newRegNo, $oldRegNo]);
+                } catch (\Throwable $e) {}
             }
 
             if (isset($input['assigned_units']) && is_array($input['assigned_units'])) {
